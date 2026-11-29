@@ -1,0 +1,383 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#111111" />
+    <title>Agencia Pugblicidad — Cotizador 3D</title>
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 44 44'%3E%3Crect width='44' height='44' rx='10' fill='%23111'/%3E%3Crect x='10' y='9' width='24' height='26' rx='9' fill='%231a1a1a' stroke='%23fff' stroke-width='2.2'/%3E%3Crect x='16' y='24' width='12' height='7' rx='3.5' fill='%23ff6b00'/%3E%3C/svg%3E"
+    />
+  </head>
+  <body>
+    <div id="app-shell">
+      <!-- ============ ENCABEZADO ============ -->
+      <header class="topbar">
+        <div class="brand">
+          <div class="brand-logo">
+            <svg viewBox="0 0 44 44" fill="none" aria-label="Logo Agencia Pugblicidad">
+              <path d="M9 14L4 21L10 23L13 15L9 14Z" fill="#FF6B00" />
+              <path d="M35 14L40 21L34 23L31 15L35 14Z" fill="#FF6B00" />
+              <rect x="10" y="9" width="24" height="26" rx="9" fill="#1A1A1A" stroke="#FFF" stroke-width="2.2" />
+              <rect x="13" y="16" width="8" height="5.5" rx="2" fill="#111" stroke="#FF6B00" stroke-width="1.8" />
+              <rect x="23" y="16" width="8" height="5.5" rx="2" fill="#111" stroke="#FF6B00" stroke-width="1.8" />
+              <line x1="21" y1="18.5" x2="23" y2="18.5" stroke="#FF6B00" stroke-width="1.8" />
+              <circle cx="17" cy="18.7" r="1.1" fill="#FFF" />
+              <circle cx="27" cy="18.7" r="1.1" fill="#FFF" />
+              <rect x="16" y="24" width="12" height="7" rx="3.5" fill="#FF6B00" />
+              <circle cx="22" cy="26.8" r="1.5" fill="#111" />
+            </svg>
+          </div>
+          <div>
+            <h1><span id="brand-name">Agencia Pugblicidad</span><span class="pill">COTIZADOR 3D</span></h1>
+            <p class="muted small">Visor WebGL interactivo · Fachadas ACM · Corpóreos · Caja de luz · Neón Flex</p>
+          </div>
+        </div>
+        <nav class="tabs" aria-label="Secciones">
+          <button type="button" id="tab-btn-cotizador" data-action="tab" data-arg="cotizador" class="tab-btn">Cotizador 3D</button>
+          <button type="button" id="tab-btn-cliente" data-action="tab" data-arg="cliente" class="tab-btn">Vista Cliente</button>
+          <button type="button" id="tab-btn-taller" data-action="tab" data-arg="taller" class="tab-btn">Modo Taller</button>
+          <button type="button" id="tab-btn-costos" data-action="tab" data-arg="costos" class="tab-btn">Configurar Costos</button>
+        </nav>
+      </header>
+
+      <main class="content">
+        <!-- ============ PESTAÑA: COTIZADOR ============ -->
+        <section id="tab-cotizador" class="tab-panel">
+          <div class="layout-3">
+            <!-- Columna izquierda: controles -->
+            <div class="col col-controls">
+              <div class="card">
+                <h2 class="card-title">1. Tipo de proyecto</h2>
+                <div class="grid-2" id="job-type-grid">
+                  <button type="button" class="job-btn" data-action="job" data-arg="fachada"><b>Fachada ACM</b><small>Alucobond + 3D</small></button>
+                  <button type="button" class="job-btn" data-action="job" data-arg="corporeos"><b>Corpóreas 3D</b><small>Letras / Logo</small></button>
+                  <button type="button" class="job-btn" data-action="job" data-arg="cajaluz"><b>Caja de Luz</b><small>Lightbox</small></button>
+                  <button type="button" class="job-btn" data-action="job" data-arg="neon"><b>Neón Flex</b><small>Tubos LED</small></button>
+                </div>
+              </div>
+
+              <div class="card">
+                <div class="row between">
+                  <h2 class="card-title">2. Texto o logo (.SVG)</h2>
+                  <button type="button" id="btn-clear-svg" class="link-danger hidden" data-action="clear-svg">Quitar SVG</button>
+                </div>
+                <div id="svg-dropzone" class="dropzone">
+                  <input type="file" id="svg-input" accept=".svg,image/svg+xml" />
+                  <div id="svg-empty"><b>Subir vector <span class="accent">.SVG</span></b><small>Arrastra o haz clic para extruir tu logo en 3D</small></div>
+                  <div id="svg-loaded" class="hidden ok">✓ <span id="svg-name">logo.svg</span></div>
+                </div>
+                <label id="svg-force-wrap" class="toggle hidden"><span>Forzar color del frente en el SVG</span><input type="checkbox" data-bind="svgForceColor" /></label>
+                <div id="text-wrap">
+                  <label class="lbl">Texto del letrero</label>
+                  <input type="text" data-bind="text" maxlength="20" class="inp upper" />
+                </div>
+              </div>
+
+              <div class="card">
+                <h2 class="card-title">3. Medidas exactas (cm)</h2>
+                <div class="grid-2">
+                  <div><label class="lbl">Ancho total</label><input type="number" data-bind="widthCm" min="30" max="1200" step="10" class="inp" /></div>
+                  <div><label class="lbl">Alto total</label><input type="number" data-bind="heightCm" min="20" max="500" step="5" class="inp" /></div>
+                  <div><label class="lbl">Prof. faja</label><input type="number" data-bind="depthCm" min="2" max="20" step="1" class="inp" /></div>
+                  <div><label class="lbl">Altura al piso</label><input type="number" data-bind="floorCm" min="0" max="600" step="10" class="inp" /></div>
+                </div>
+              </div>
+
+              <div class="card" id="section-fachada">
+                <h2 class="card-title">4. Fachada Alucobond y alero</h2>
+                <div class="grid-2">
+                  <div>
+                    <label class="lbl">Color Alucobond</label>
+                    <div class="row">
+                      <input type="color" data-bind="acmColor" class="color" />
+                      <div class="swatches">
+                        <button type="button" class="sw" data-action="swatch" data-path="acmColor" data-value="#181A1F" style="background:#181A1F" title="Negro mate"></button>
+                        <button type="button" class="sw" data-action="swatch" data-path="acmColor" data-value="#1D4ED8" style="background:#1D4ED8" title="Azul"></button>
+                        <button type="button" class="sw" data-action="swatch" data-path="acmColor" data-value="#F3F4F6" style="background:#F3F4F6" title="Blanco"></button>
+                        <button type="button" class="sw" data-action="swatch" data-path="acmColor" data-value="#94A3B8" style="background:#94A3B8" title="Plata"></button>
+                        <button type="button" class="sw" data-action="swatch" data-path="acmColor" data-value="#FF6B00" style="background:#FF6B00" title="Naranja Pug"></button>
+                      </div>
+                    </div>
+                  </div>
+                  <div>
+                    <label class="lbl">Color alero</label>
+                    <div class="row">
+                      <input type="color" data-bind="marqueeColor" class="color" />
+                      <div class="swatches">
+                        <button type="button" class="sw" data-action="swatch" data-path="marqueeColor" data-value="#FF6B00" style="background:#FF6B00" title="Naranja Pug"></button>
+                        <button type="button" class="sw" data-action="swatch" data-path="marqueeColor" data-value="#FACC15" style="background:#FACC15" title="Amarillo"></button>
+                        <button type="button" class="sw" data-action="swatch" data-path="marqueeColor" data-value="#181A1F" style="background:#181A1F" title="Negro"></button>
+                        <button type="button" class="sw" data-action="swatch" data-path="marqueeColor" data-value="#F3F4F6" style="background:#F3F4F6" title="Blanco"></button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+                <div class="row between top-gap">
+                  <label class="check"><input type="checkbox" data-bind="hasMarquee" /> Marquesina / alero inferior</label>
+                  <div class="row"><input type="number" data-bind="marqueeAdvCm" min="15" max="150" step="5" class="inp tiny" /><span class="muted small">cm</span></div>
+                </div>
+              </div>
+
+              <div class="card">
+                <div class="row between">
+                  <h2 class="card-title">5. Reflectores superiores</h2>
+                  <label class="check"><input type="checkbox" data-bind="floodlights.enabled" /> Activar</label>
+                </div>
+                <div class="grid-2" id="flood-controls">
+                  <div>
+                    <label class="lbl">Cantidad</label>
+                    <div class="row">
+                      <select data-bind="floodlights.mode" class="inp"><option value="auto">Auto (1/120cm)</option><option value="manual">Manual</option></select>
+                      <input type="number" id="flood-qty" data-bind="floodlights.manualQty" min="1" max="8" class="inp tiny" />
+                    </div>
+                  </div>
+                  <div>
+                    <label class="lbl">Potencia (110/220V)</label>
+                    <select data-bind="floodlights.watts" data-type="number" class="inp"><option value="20">20W LED</option><option value="30">30W LED</option><option value="50">50W LED</option></select>
+                  </div>
+                  <div class="span-2">
+                    <label class="lbl">Tono de luz</label>
+                    <select data-bind="floodlights.tone" class="inp"><option value="cold">Blanco frío (6500K)</option><option value="warm">Blanco cálido (3000K)</option></select>
+                  </div>
+                </div>
+              </div>
+
+              <div class="card">
+                <h2 class="card-title">6. Colores, luces LED y fuentes</h2>
+                <div class="grid-2">
+                  <div>
+                    <label class="lbl">Material del frente</label>
+                    <select data-bind="frontMaterial" class="inp"><option value="acrilico">Acrílico 3-5mm</option><option value="alucobond">Alucobond</option><option value="acero">Acero / Espejo</option></select>
+                  </div>
+                  <div>
+                    <label class="lbl">Pared de fondo</label>
+                    <select data-bind-scene="wallStyle" class="inp"><option value="concrete">Concreto claro</option><option value="dark">Oscuro moderno</option><option value="wood">Madera / listones</option></select>
+                  </div>
+                  <div class="span-2">
+                    <label class="lbl">Color del logo / frente</label>
+                    <div class="row wrap">
+                      <input type="color" data-bind="frontColor" class="color" />
+                      <button type="button" class="sw" data-action="swatch" data-path="frontColor" data-value="#FFFFFF" style="background:#FFFFFF" title="Blanco"></button>
+                      <button type="button" class="sw" data-action="swatch" data-path="frontColor" data-value="#FF6B00" style="background:#FF6B00" title="Naranja Pug"></button>
+                      <button type="button" class="sw" data-action="swatch" data-path="frontColor" data-value="#111111" style="background:#111111" title="Negro"></button>
+                      <button type="button" class="sw" data-action="swatch" data-path="frontColor" data-value="#FACC15" style="background:#FACC15" title="Amarillo"></button>
+                      <button type="button" class="sw" data-action="swatch" data-path="frontColor" data-value="#EF4444" style="background:#EF4444" title="Rojo"></button>
+                      <button type="button" class="sw" data-action="swatch" data-path="frontColor" data-value="#3B82F6" style="background:#3B82F6" title="Azul"></button>
+                      <button type="button" class="sw" data-action="swatch" data-path="frontColor" data-value="#D4AF37" style="background:#D4AF37" title="Dorado"></button>
+                    </div>
+                  </div>
+                  <div class="span-2">
+                    <label class="lbl">Color de faja / lateral</label>
+                    <div class="row wrap">
+                      <input type="color" data-bind="sideColor" class="color" />
+                      <button type="button" class="sw" data-action="swatch" data-path="sideColor" data-value="#27272A" style="background:#27272A" title="Negro mate"></button>
+                      <button type="button" class="sw" data-action="swatch" data-path="sideColor" data-value="#E5E7EB" style="background:#E5E7EB" title="Aluminio"></button>
+                      <button type="button" class="sw" data-action="swatch" data-path="sideColor" data-value="#FFFFFF" style="background:#FFFFFF" title="Blanco"></button>
+                      <button type="button" class="sw" data-action="swatch" data-path="sideColor" data-value="#FF6B00" style="background:#FF6B00" title="Naranja Pug"></button>
+                      <button type="button" class="sw" data-action="swatch" data-path="sideColor" data-value="#D4AF37" style="background:#D4AF37" title="Dorado"></button>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="divider"></div>
+                <div class="grid-2">
+                  <div>
+                    <label class="lbl">Tipo de luz LED</label>
+                    <select data-bind="led.mode" class="inp"><option value="none">Sin luz</option><option value="front">Frontal</option><option value="halo">Retroiluminado (Halo)</option><option value="both">Frontal + Halo</option></select>
+                  </div>
+                  <div>
+                    <label class="lbl">Módulo LED (12V)</label>
+                    <select data-bind="led.wattsPerModule" data-type="number" class="inp"><option value="1.2">1.2W estándar</option><option value="1.5">1.5W alto brillo</option><option value="2">2.0W ultra</option></select>
+                  </div>
+                </div>
+                <div class="top-gap">
+                  <label class="lbl">Color de luces LED: <b class="accent" id="led-color-name">Naranja Pug</b></label>
+                  <div class="row wrap">
+                    <input type="color" id="led-custom" data-on-input="led-custom" class="color" title="Color LED libre" />
+                    <button type="button" class="sw" data-action="led-preset" data-key="cold" style="background:#dff6ff" title="Blanco frío"></button>
+                    <button type="button" class="sw" data-action="led-preset" data-key="warm" style="background:#ffd27d" title="Blanco cálido"></button>
+                    <button type="button" class="sw" data-action="led-preset" data-key="orange" style="background:#ff6b00" title="Naranja Pug"></button>
+                    <button type="button" class="sw" data-action="led-preset" data-key="blue" style="background:#3b82f6" title="Azul"></button>
+                    <button type="button" class="sw" data-action="led-preset" data-key="red" style="background:#ef4444" title="Rojo"></button>
+                    <button type="button" class="sw" data-action="led-preset" data-key="green" style="background:#22c55e" title="Verde"></button>
+                    <button type="button" class="sw" data-action="led-preset" data-key="magenta" style="background:#ec4899" title="Magenta"></button>
+                    <button type="button" class="sw rgb" data-action="led-preset" data-key="rgb" title="RGB multicolor">RGB</button>
+                  </div>
+                </div>
+                <div class="top-gap">
+                  <label class="lbl">Transformador / fuente 12V</label>
+                  <select data-bind="psuPreference" class="inp">
+                    <option value="auto">Automático óptimo (+25% seg.)</option><option value="5A">12V 5A (60W)</option><option value="10A">12V 10A (120W)</option><option value="20A">12V 20A (240W)</option><option value="33A">12V 33A (400W)</option>
+                  </select>
+                </div>
+                <div class="grid-2 top-gap">
+                  <label class="toggle"><span>Instalación</span><input type="checkbox" data-bind="includeInstall" /></label>
+                  <label class="toggle"><span>Diseño 3D / vec.</span><input type="checkbox" data-bind="includeDesign" /></label>
+                </div>
+              </div>
+            </div>
+
+            <!-- Columna central: visor -->
+            <div class="col col-center">
+              <div id="slot-cotizador" class="slot slot-main">
+                <!-- Visor compartido (se mueve entre pestañas) -->
+                <div id="viewport-shell" class="viewport-shell">
+                  <div id="viewport-host" class="viewport-host"></div>
+                  <div class="vp-top">
+                    <div class="vp-tag"><span class="dot"></span><span id="viewport-mode-tag">3D WebGL</span><span class="hint">· Arrastra para rotar · Rueda para zoom</span></div>
+                    <div class="vp-tools">
+                      <div class="seg">
+                        <button type="button" id="btn-montada" data-action="exploded" data-arg="0">Montada</button>
+                        <button type="button" id="btn-explodida" data-action="exploded" data-arg="1">Explodida</button>
+                      </div>
+                      <button type="button" id="btn-rotate" data-action="toggle-rotate">↻ Girar</button>
+                      <button type="button" id="btn-cotas" data-action="toggle-cotas">📏 Cotas</button>
+                      <button type="button" id="btn-env" data-action="toggle-night">☾ Noche</button>
+                      <button type="button" data-action="reset-camera" title="Restablecer cámara">⌖ Reset</button>
+                      <button type="button" class="white" data-action="capture-png" title="Descargar imagen PNG">📷 PNG</button>
+                    </div>
+                  </div>
+                  <div id="exploded-legend" class="vp-legend hidden">
+                    <b class="accent">VISTA EXPLODIDA:</b> 1. Muro → 2. Bastidor → 3. Alucobond / base → 4. Módulos LED 12V → 5. Faja 3D → 6. Frente
+                  </div>
+                </div>
+              </div>
+
+              <div class="stats">
+                <div class="stat"><span>Área total</span><b id="stat-area">—</b></div>
+                <div class="stat"><span>Faja lineal</span><b id="stat-perim">—</b></div>
+                <div class="stat"><span id="stat-led-label">LEDs est.</span><b id="stat-leds" class="accent">—</b></div>
+                <div class="stat"><span>Fuente 12V</span><b id="stat-psu" class="good">—</b></div>
+                <button type="button" class="stat stat-cta" data-action="tab" data-arg="cliente"><span>Presentar</span><b>Vista Cliente →</b></button>
+              </div>
+            </div>
+
+            <!-- Columna derecha: precio, eléctrico, cesta -->
+            <div class="col col-summary">
+              <div class="card">
+                <div class="row between price-head">
+                  <div><h2 class="card-title">Precio sugerido</h2><p class="muted small">Margen: <span id="lbl-margin">45</span>%</p></div>
+                  <div class="right"><span id="price-suggested" class="price">$0.00</span><span class="muted small block">USD</span></div>
+                </div>
+                <div id="breakdown" class="breakdown"></div>
+                <button type="button" class="btn btn-primary full" data-action="add-cart">＋ Agregar a la cesta</button>
+              </div>
+
+              <div class="card card-accent">
+                <h2 class="card-title">⚡ Cálculo eléctrico y transformadores</h2>
+                <div id="elec-card" class="breakdown"></div>
+              </div>
+
+              <div class="card">
+                <div class="row between">
+                  <h2 class="card-title white">Cesta de presupuesto <span id="cart-count" class="pill-soft">0</span></h2>
+                  <button type="button" id="btn-clear-cart" class="link-muted hidden" data-action="clear-cart">Vaciar</button>
+                </div>
+                <div>
+                  <label class="lbl">Cliente / proyecto</label>
+                  <input type="text" id="client-name" data-on-input="client-name" placeholder="Ej. Café Central / Tienda Nova" class="inp" />
+                </div>
+                <div id="cart-list" class="cart-list"></div>
+                <div class="row between cart-total">
+                  <span class="muted small upper">Total USD</span>
+                  <b id="cart-total" class="price-sm">$0.00</b>
+                </div>
+                <div id="cart-tax" class="muted small right hidden"></div>
+                <div class="grid-2">
+                  <button type="button" class="btn btn-green" data-action="copy-whatsapp">📋 WhatsApp</button>
+                  <button type="button" class="btn btn-white" data-action="print-pdf">🖨 PDF</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ============ PESTAÑA: VISTA CLIENTE ============ -->
+        <section id="tab-cliente" class="tab-panel hidden">
+          <div class="client-stage">
+            <div id="slot-cliente" class="slot slot-fill"></div>
+            <div class="client-card">
+              <div class="row between client-head">
+                <div class="row">
+                  <div class="logo-chip">P</div>
+                  <div><div id="client-brand" class="upper brand-sm">Agencia Pugblicidad</div><div id="client-project" class="accent small bold">Propuesta Visual 3D</div></div>
+                </div>
+                <button type="button" id="btn-client-price" class="btn-mini" data-action="toggle-client-price">Ocultar precio</button>
+              </div>
+              <div id="client-specs" class="grid-2 specs"></div>
+              <div class="row between top-gap">
+                <span class="muted tiny upper bold">Fondo de pared:</span>
+                <div class="row">
+                  <button type="button" class="btn-mini" data-action="wall" data-arg="concrete">Concreto</button>
+                  <button type="button" class="btn-mini" data-action="wall" data-arg="dark">Oscuro</button>
+                  <button type="button" class="btn-mini" data-action="wall" data-arg="wood">Madera</button>
+                </div>
+              </div>
+              <div id="client-price-box" class="client-price">
+                <div><span class="tiny upper bold block">Inversión estimada</span><span class="muted tiny">Llave en mano · USD</span></div>
+                <b id="client-price" class="price">$0.00</b>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ============ PESTAÑA: MODO TALLER ============ -->
+        <section id="tab-taller" class="tab-panel hidden">
+          <div class="card card-accent row between wrap">
+            <div>
+              <div class="row"><span class="dot"></span><span class="accent upper bold small">Agencia Pugblicidad — Orden de producción</span></div>
+              <h2 id="tv-title" class="tv-title">—</h2>
+            </div>
+            <span id="tv-dims" class="pill big">—</span>
+          </div>
+          <div class="layout-taller">
+            <div id="slot-taller" class="slot slot-taller"></div>
+            <div class="card">
+              <h3 class="card-title big-title">Lista técnica de materiales y corte</h3>
+              <div id="tv-specs" class="grid-2"></div>
+            </div>
+          </div>
+          <div class="card card-accent">
+            <div class="row between wrap">
+              <div>
+                <h3 class="card-title big-title">⚡ Panel eléctrico — qué llevar a taller / obra</h3>
+                <p class="muted small">Consumo 12V con margen de seguridad +25%, transformadores y reflectores 110/220V</p>
+              </div>
+              <div class="elec-total"><span class="tiny upper bold muted block">Gasto eléctrico total</span><b id="tv-elec-total" class="price-sm accent">$0.00</b></div>
+            </div>
+            <div id="tv-elec" class="grid-5"></div>
+          </div>
+          <div class="card">
+            <div class="row between wrap">
+              <div><h3 class="card-title big-title white">Checklist de producción en taller</h3><p class="muted small">Marca cada etapa completada (se guarda automáticamente)</p></div>
+              <div class="row"><span id="tv-pct" class="price-sm accent">0%</span><div class="bar"><div id="tv-bar"></div></div></div>
+            </div>
+            <div id="tv-checklist" class="grid-3"></div>
+          </div>
+        </section>
+
+        <!-- ============ PESTAÑA: COSTOS ============ -->
+        <section id="tab-costos" class="tab-panel hidden">
+          <div class="card row between wrap">
+            <div>
+              <h2 class="tv-title">Configurar costos — <span id="costs-brand">Agencia Pugblicidad</span></h2>
+              <p class="muted small">Todos los valores en USD se guardan automáticamente en este navegador.</p>
+            </div>
+            <div class="row">
+              <span id="save-badge" class="save-badge">✓ Guardado automático</span>
+              <button type="button" id="btn-reset-config" class="btn btn-ghost" data-action="reset-config">Restaurar valores por defecto</button>
+            </div>
+          </div>
+          <div id="costs-form" class="costs-grid"></div>
+        </section>
+      </main>
+    </div>
+
+    <div id="print-sheet"></div>
+    <div id="toasts"></div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
