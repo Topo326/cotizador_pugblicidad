@@ -100,7 +100,7 @@ export function createAuthGuards(authRepo: AuthRepository): AuthGuards {
     if (!token) return;
 
     const tokenHash = hashSessionToken(token);
-    const session = authRepo.findActiveSessionWithLiveRole(tokenHash);
+    const session = await authRepo.findActiveSessionWithLiveRole(tokenHash);
     if (session) {
       request.authSession = session;
       request.authUser = session.user;

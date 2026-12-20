@@ -1,13 +1,14 @@
+import 'dotenv/config';
 import { buildApp } from './app.js';
-import { DEFAULT_DB_PATH, openDatabase } from './db/database.js';
+import { openDatabase } from './db/database.js';
 import { seedDatabase } from './db/seed.js';
 
 const PORT = Number.parseInt(process.env.PORT ?? '3001', 10);
 const HOST = process.env.HOST ?? '0.0.0.0';
-const DB_PATH = process.env.DATABASE_PATH?.trim() || DEFAULT_DB_PATH;
 
-const db = openDatabase(DB_PATH);
-seedDatabase(db);
+const db = await openDatabase();
+await seedDatabase(db);
+console.log(`[api] Base de datos lista (${db.isRemote ? 'Turso remoto' : db.url})`);
 
 const app = buildApp(db);
 

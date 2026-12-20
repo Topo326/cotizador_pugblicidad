@@ -1,77 +1,196 @@
 import { mkdirSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import Database from 'better-sqlite3';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import {
+  createClient,
+  type Client,
+  type InValue,
+  type Row,
+  type Transaction,
+} from '@libsql/client';
+
+export type SqlValue = InValue;
 
 export interface RunResult {
   changes: number;
   lastInsertRowid: number | bigint;
 }
 
-export interface SqlStatement<TParams extends unknown[] = unknown[], TRow = unknown> {
-  run(...params: TParams): RunResult;
-  get(...params: TParams): TRow | undefined;
-  all(...params: TParams): TRow[];
+export interface SqlExecutor {
+  run(sql: string, args?: SqlValue[]): Promise<RunResult>;
+  get<TRow = Record<string, unknown>>(sql: string, args?: SqlValue[]): Promise<TRow | undefined>;
+  all<TRow = Record<string, unknown>>(sql: string, args?: SqlValue[]): Promise<TRow[]>;
 }
 
-export interface SqlDatabase {
-  exec(sql: string): void;
-  prepare<TRow = unknown, TParams extends unknown[] = unknown[]>(sql: string): SqlStatement<TParams, TRow>;
-  transaction<TArgs extends unknown[], TResult>(fn: (...args: TArgs) => TResult): (...args: TArgs) => TResult;
+export interface SqlDatabase extends SqlExecutor {
+  readonly url: string;
+  readonly isRemote: boolean;
+  exec(sql: string): Promise<void>;
+  transaction<TResult>(fn: (tx: SqlExecutor) => Promise<TResult>): Promise<TResult>;
   close(): void;
+}
+
+interface ConnectionConfig {
+  url: string;
+  authToken?: string;
+  isRemote: boolean;
 }
 
 const CURRENT_DIR = dirname(fileURLToPath(import.meta.url));
 const SCHEMA_PATH = resolve(CURRENT_DIR, 'schema.sql');
+const REMOTE_SCHEME_RE = /^(libsql|https?|wss?):\/\//i;
 
-export const DEFAULT_DB_PATH = resolve(CURRENT_DIR, '..', '..', 'data', 'pugblicidad.sqlite');
+export const DEFAULT_DB_PATH = resolve(CURRENT_DIR, '..', '..', 'data', 'pugblicidad.db');
 
 function loadSchemaSql(): string {
   return readFileSync(SCHEMA_PATH, 'utf8');
 }
 
-/**
- * Abre una base de datos SQLite (o `:memory:`), habilita integridad referencial
- * (`PRAGMA foreign_keys = ON`), modo WAL en disco y aplica `schema.sql` de forma idempotente.
- */
-export function openDatabase(dbPath: string = DEFAULT_DB_PATH): SqlDatabase {
-  const isMemory = dbPath === ':memory:';
-  if (!isMemory) {
-    mkdirSync(dirname(dbPath), { recursive: true });
+function ensureLocalParentDirForFileUrl(fileUrl: string): void {
+  if (fileUrl.startsWith('file:///')) {
+    mkdirSync(dirname(fileURLToPath(fileUrl)), { recursive: true });
+    return;
+  }
+  const withoutScheme = fileUrl.slice('file:'.length);
+  const absPath = resolve(withoutScheme);
+  mkdirSync(dirname(absPath), { recursive: true });
+}
+
+function resolveConnectionConfig(explicitTarget?: string): ConnectionConfig {
+  if (explicitTarget === ':memory:') {
+    return { url: ':memory:', isRemote: false };
   }
 
-  const nativeDb = new Database(dbPath);
-  nativeDb.pragma('foreign_keys = ON');
-  if (!isMemory) {
-    nativeDb.pragma('journal_mode = WAL');
+  if (!explicitTarget && process.env.NODE_ENV === 'test') {
+    return { url: ':memory:', isRemote: false };
   }
 
-  const schemaSql = loadSchemaSql();
-  nativeDb.exec(schemaSql);
+  if (!explicitTarget) {
+    const tursoUrl = process.env.TURSO_DATABASE_URL?.trim();
+    const tursoToken = process.env.TURSO_AUTH_TOKEN?.trim();
+    if (tursoUrl && tursoToken) {
+      return { url: tursoUrl, authToken: tursoToken, isRemote: true };
+    }
+  }
 
+  const rawTarget = explicitTarget?.trim() || process.env.DATABASE_PATH?.trim() || DEFAULT_DB_PATH;
+
+  if (REMOTE_SCHEME_RE.test(rawTarget)) {
+    const tursoToken = process.env.TURSO_AUTH_TOKEN?.trim();
+    return {
+      url: rawTarget,
+      authToken: tursoToken && tursoToken.length > 0 ? tursoToken : undefined,
+      isRemote: true,
+    };
+  }
+
+  if (rawTarget === ':memory:') {
+    return { url: ':memory:', isRemote: false };
+  }
+
+  if (rawTarget.startsWith('file:')) {
+    ensureLocalParentDirForFileUrl(rawTarget);
+    return { url: rawTarget, isRemote: false };
+  }
+
+  const absPath = resolve(rawTarget);
+  mkdirSync(dirname(absPath), { recursive: true });
+  return { url: pathToFileURL(absPath).href, isRemote: false };
+}
+
+function mapRow<TRow>(columns: string[], row: Row): TRow {
+  const out: Record<string, unknown> = {};
+  for (let i = 0; i < columns.length; i += 1) {
+    out[columns[i]!] = row[i];
+  }
+  return out as TRow;
+}
+
+function wrapExecutor(target: Pick<Client, 'execute'> | Pick<Transaction, 'execute'>): SqlExecutor {
   return {
-    exec(sql: string): void {
-      nativeDb.exec(sql);
-    },
-    prepare<TRow = unknown, TParams extends unknown[] = unknown[]>(sql: string): SqlStatement<TParams, TRow> {
-      const stmt = nativeDb.prepare(sql);
+    async run(sql: string, args: SqlValue[] = []): Promise<RunResult> {
+      const res = await target.execute({ sql, args });
       return {
-        run(...params: TParams): RunResult {
-          return stmt.run(...params);
-        },
-        get(...params: TParams): TRow | undefined {
-          return stmt.get(...params) as TRow | undefined;
-        },
-        all(...params: TParams): TRow[] {
-          return stmt.all(...params) as TRow[];
-        },
+        changes: res.rowsAffected,
+        lastInsertRowid: res.lastInsertRowid ?? 0,
       };
     },
-    transaction<TArgs extends unknown[], TResult>(fn: (...args: TArgs) => TResult): (...args: TArgs) => TResult {
-      return nativeDb.transaction(fn);
+    async get<TRow = Record<string, unknown>>(
+      sql: string,
+      args: SqlValue[] = [],
+    ): Promise<TRow | undefined> {
+      const res = await target.execute({ sql, args });
+      if (res.rows.length === 0) return undefined;
+      return mapRow<TRow>(res.columns, res.rows[0]!);
+    },
+    async all<TRow = Record<string, unknown>>(
+      sql: string,
+      args: SqlValue[] = [],
+    ): Promise<TRow[]> {
+      const res = await target.execute({ sql, args });
+      return res.rows.map((row) => mapRow<TRow>(res.columns, row));
+    },
+  };
+}
+
+/**
+ * Abre una base de datos Turso (libSQL remoto) si existen `TURSO_DATABASE_URL` y
+ * `TURSO_AUTH_TOKEN`, `:memory:` en tests (`NODE_ENV=test` o target `':memory:'`),
+ * o un archivo local en `server/data/pugblicidad.db` en desarrollo.
+ * Aplica `schema.sql` de forma idempotente.
+ */
+export async function openDatabase(explicitTarget?: string): Promise<SqlDatabase> {
+  const config = resolveConnectionConfig(explicitTarget);
+  const client = createClient(
+    config.authToken ? { url: config.url, authToken: config.authToken } : { url: config.url },
+  );
+
+  try {
+    if (!config.isRemote) {
+      await client.execute('PRAGMA foreign_keys = ON');
+      if (config.url !== ':memory:') {
+        try {
+          await client.execute('PRAGMA journal_mode = WAL');
+        } catch {
+          // WAL opcional en entornos locales restringidos
+        }
+      }
+    }
+
+    await client.executeMultiple(loadSchemaSql());
+  } catch (err) {
+    client.close();
+    throw err;
+  }
+
+  const baseExecutor = wrapExecutor(client);
+
+  return {
+    url: config.url,
+    isRemote: config.isRemote,
+    ...baseExecutor,
+    async exec(sql: string): Promise<void> {
+      await client.executeMultiple(sql);
+    },
+    async transaction<TResult>(fn: (tx: SqlExecutor) => Promise<TResult>): Promise<TResult> {
+      const libsqlTx = await client.transaction('write');
+      try {
+        const result = await fn(wrapExecutor(libsqlTx));
+        await libsqlTx.commit();
+        return result;
+      } catch (err) {
+        try {
+          await libsqlTx.rollback();
+        } catch {
+          // Ignorar error secundario si la transacción ya fue cerrada
+        }
+        throw err;
+      } finally {
+        libsqlTx.close();
+      }
     },
     close(): void {
-      nativeDb.close();
+      client.close();
     },
   };
 }

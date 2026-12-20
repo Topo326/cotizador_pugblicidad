@@ -25,7 +25,7 @@ export function registerPublicRoutes(
       }
 
       const codigo = validateCodigoComanda(request.params.codigo, 'codigo');
-      const comanda = comandaRepo.getPublicComandaByCodigo(codigo);
+      const comanda = await comandaRepo.getPublicComandaByCodigo(codigo);
       if (!comanda) {
         throw notFound('No se encontró una comanda con ese código.');
       }

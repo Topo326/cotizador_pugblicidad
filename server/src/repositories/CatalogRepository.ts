@@ -1,4 +1,4 @@
-import type { SqlDatabase } from '../db/database.js';
+import type { SqlDatabase, SqlValue } from '../db/database.js';
 import { hashPassword } from '../db/password.js';
 import { badRequest, conflict, notFound } from '../errors.js';
 import type {
@@ -60,32 +60,32 @@ interface MaterialRow {
 
 function mapRole(row: RoleRow): RoleInfo {
   return {
-    id: row.id,
+    id: Number(row.id),
     codigo: row.codigo,
     nombre: row.nombre,
     descripcion: row.descripcion,
-    esAdmin: row.es_admin === 1,
-    puedeCrearComandas: row.puede_crear_comandas === 1,
-    puedeVerCostos: row.puede_ver_costos === 1,
+    esAdmin: Number(row.es_admin) === 1,
+    puedeCrearComandas: Number(row.puede_crear_comandas) === 1,
+    puedeVerCostos: Number(row.puede_ver_costos) === 1,
   };
 }
 
 function mapEmpleado(row: EmpleadoRow): EmpleadoSummary {
   return {
-    id: row.id,
-    rolId: row.rol_id,
+    id: Number(row.id),
+    rolId: Number(row.rol_id),
     rolCodigo: row.rol_codigo,
     rolNombre: row.rol_nombre,
     nombre: row.nombre,
     usuario: row.usuario,
-    activo: row.activo === 1,
+    activo: Number(row.activo) === 1,
     createdAt: row.created_at,
   };
 }
 
 function mapCliente(row: ClienteRow, includeContact: boolean): ClienteRecord {
   const base: ClienteRecord = {
-    id: row.id,
+    id: Number(row.id),
     nombre: row.nombre,
     createdAt: row.created_at,
   };
@@ -99,8 +99,8 @@ function mapCliente(row: ClienteRow, includeContact: boolean): ClienteRecord {
 
 function mapProyecto(row: ProyectoRow): ProyectoRecord {
   return {
-    id: row.id,
-    clienteId: row.cliente_id,
+    id: Number(row.id),
+    clienteId: Number(row.cliente_id),
     clienteNombre: row.cliente_nombre,
     nombre: row.nombre,
     descripcion: row.descripcion,
@@ -110,13 +110,13 @@ function mapProyecto(row: ProyectoRow): ProyectoRecord {
 
 function mapMaterial(row: MaterialRow, includeCost: boolean): MaterialRecord {
   const base: MaterialRecord = {
-    id: row.id,
+    id: Number(row.id),
     nombre: row.nombre,
     unidad: row.unidad,
-    activo: row.activo === 1,
+    activo: Number(row.activo) === 1,
   };
   if (includeCost) {
-    base.costoUnitarioActual = row.costo_unitario_actual;
+    base.costoUnitarioActual = Number(row.costo_unitario_actual);
   }
   return base;
 }
@@ -170,45 +170,41 @@ export class CatalogRepository {
 
   // --- Roles ---
 
-  listRoles(): RoleInfo[] {
-    const rows = this.db
-      .prepare<RoleRow>(
-        `SELECT id, codigo, nombre, descripcion, es_admin, puede_crear_comandas, puede_ver_costos
-         FROM roles
-         ORDER BY id ASC`,
-      )
-      .all();
+  async listRoles(): Promise<RoleInfo[]> {
+    const rows = await this.db.all<RoleRow>(
+      `SELECT id, codigo, nombre, descripcion, es_admin, puede_crear_comandas, puede_ver_costos
+       FROM roles
+       ORDER BY id ASC`,
+    );
     return rows.map(mapRole);
   }
 
-  findRoleById(id: number): RoleInfo | null {
-    const row = this.db
-      .prepare<RoleRow, [number]>(
-        `SELECT id, codigo, nombre, descripcion, es_admin, puede_crear_comandas, puede_ver_costos
-         FROM roles WHERE id = ?`,
-      )
-      .get(id);
+  async findRoleById(id: number): Promise<RoleInfo | null> {
+    const row = await this.db.get<RoleRow>(
+      `SELECT id, codigo, nombre, descripcion, es_admin, puede_crear_comandas, puede_ver_costos
+       FROM roles WHERE id = ?`,
+      [id],
+    );
     return row ? mapRole(row) : null;
   }
 
-  findRoleByCodigo(codigo: RoleCode): RoleInfo | null {
-    const row = this.db
-      .prepare<RoleRow, [string]>(
-        `SELECT id, codigo, nombre, descripcion, es_admin, puede_crear_comandas, puede_ver_costos
-         FROM roles WHERE codigo = ?`,
-      )
-      .get(codigo);
+  async findRoleByCodigo(codigo: RoleCode): Promise<RoleInfo | null> {
+    const row = await this.db.get<RoleRow>(
+      `SELECT id, codigo, nombre, descripcion, es_admin, puede_crear_comandas, puede_ver_costos
+       FROM roles WHERE codigo = ?`,
+      [codigo],
+    );
     return row ? mapRole(row) : null;
   }
 
-  private resolveRoleId(rolId?: number, rolCodigo?: RoleCode): number {
+  private async resolveRoleId(rolId?: number, rolCodigo?: RoleCode): Promise<number> {
     if (rolId !== undefined) {
-      const role = this.findRoleById(rolId);
+      const role = await this.findRoleById(rolId);
       if (!role) throw badRequest('El rol especificado no existe.');
       return role.id;
     }
     if (rolCodigo !== undefined) {
-      const role = this.findRoleByCodigo(rolCodigo);
+      const role = await this.findRoleByCodigo(rolCodigo);
       if (!role) throw badRequest(`El rol "${rolCodigo}" no existe.`);
       return role.id;
     }
@@ -217,53 +213,42 @@ export class CatalogRepository {
 
   // --- Empleados ---
 
-  listEmpleados(): EmpleadoSummary[] {
-    const rows = this.db
-      .prepare<EmpleadoRow>(
-        `SELECT e.id, e.rol_id, r.codigo AS rol_codigo, r.nombre AS rol_nombre,
-                e.nombre, e.usuario, e.activo, e.created_at
-         FROM empleados e
-         INNER JOIN roles r ON r.id = e.rol_id
-         ORDER BY r.id ASC, e.nombre ASC`,
-      )
-      .all();
+  async listEmpleados(): Promise<EmpleadoSummary[]> {
+    const rows = await this.db.all<EmpleadoRow>(
+      `SELECT e.id, e.rol_id, r.codigo AS rol_codigo, r.nombre AS rol_nombre,
+              e.nombre, e.usuario, e.activo, e.created_at
+       FROM empleados e
+       INNER JOIN roles r ON r.id = e.rol_id
+       ORDER BY r.id ASC, e.nombre ASC`,
+    );
     return rows.map(mapEmpleado);
   }
 
-  findEmpleadoById(id: number): EmpleadoSummary | null {
-    const row = this.db
-      .prepare<EmpleadoRow, [number]>(
-        `SELECT e.id, e.rol_id, r.codigo AS rol_codigo, r.nombre AS rol_nombre,
-                e.nombre, e.usuario, e.activo, e.created_at
-         FROM empleados e
-         INNER JOIN roles r ON r.id = e.rol_id
-         WHERE e.id = ?`,
-      )
-      .get(id);
+  async findEmpleadoById(id: number): Promise<EmpleadoSummary | null> {
+    const row = await this.db.get<EmpleadoRow>(
+      `SELECT e.id, e.rol_id, r.codigo AS rol_codigo, r.nombre AS rol_nombre,
+              e.nombre, e.usuario, e.activo, e.created_at
+       FROM empleados e
+       INNER JOIN roles r ON r.id = e.rol_id
+       WHERE e.id = ?`,
+      [id],
+    );
     return row ? mapEmpleado(row) : null;
   }
 
-  createEmpleado(input: CreateEmpleadoRepoInput): EmpleadoSummary {
-    const rolId = this.resolveRoleId(input.rolId, input.rolCodigo);
+  async createEmpleado(input: CreateEmpleadoRepoInput): Promise<EmpleadoSummary> {
+    const rolId = await this.resolveRoleId(input.rolId, input.rolCodigo);
     const now = new Date().toISOString();
     const passwordHash = hashPassword(input.password);
     const activo = input.activo === false ? 0 : 1;
 
     let newId: number;
     try {
-      const res = this.db
-        .prepare(
-          `INSERT INTO empleados (rol_id, nombre, usuario, password_hash, activo, created_at)
-           VALUES (?, ?, ?, ?, ?, ?)`,
-        )
-        .run(
-          rolId,
-          input.nombre.trim(),
-          input.usuario.trim().toLowerCase(),
-          passwordHash,
-          activo,
-          now,
-        );
+      const res = await this.db.run(
+        `INSERT INTO empleados (rol_id, nombre, usuario, password_hash, activo, created_at)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+        [rolId, input.nombre.trim(), input.usuario.trim().toLowerCase(), passwordHash, activo, now],
+      );
       newId = Number(res.lastInsertRowid);
     } catch (err) {
       if (isUniqueConstraintError(err)) {
@@ -272,17 +257,19 @@ export class CatalogRepository {
       throw err;
     }
 
-    return this.findEmpleadoById(newId)!;
+    const created = await this.findEmpleadoById(newId);
+    if (!created) throw new Error('No se pudo recuperar el empleado recién creado.');
+    return created;
   }
 
-  updateEmpleado(id: number, input: UpdateEmpleadoRepoInput): EmpleadoSummary {
-    const existing = this.findEmpleadoById(id);
+  async updateEmpleado(id: number, input: UpdateEmpleadoRepoInput): Promise<EmpleadoSummary> {
+    const existing = await this.findEmpleadoById(id);
     if (!existing) {
       throw notFound('Empleado no encontrado.');
     }
 
     const sets: string[] = [];
-    const params: unknown[] = [];
+    const params: SqlValue[] = [];
 
     if (input.nombre !== undefined) {
       sets.push('nombre = ?');
@@ -297,7 +284,7 @@ export class CatalogRepository {
     }
     if (input.rolId !== undefined || input.rolCodigo !== undefined) {
       sets.push('rol_id = ?');
-      params.push(this.resolveRoleId(input.rolId, input.rolCodigo));
+      params.push(await this.resolveRoleId(input.rolId, input.rolCodigo));
     }
     if (input.activo !== undefined) {
       sets.push('activo = ?');
@@ -309,137 +296,124 @@ export class CatalogRepository {
     }
 
     params.push(id);
-    this.db
-      .prepare(`UPDATE empleados SET ${sets.join(', ')} WHERE id = ?`)
-      .run(...params);
+    await this.db.run(`UPDATE empleados SET ${sets.join(', ')} WHERE id = ?`, params);
 
-    return this.findEmpleadoById(id)!;
+    const updated = await this.findEmpleadoById(id);
+    if (!updated) throw notFound('Empleado no encontrado.');
+    return updated;
   }
 
   // --- Clientes ---
 
-  listClientes(includeContact: boolean): ClienteRecord[] {
-    const rows = this.db
-      .prepare<ClienteRow>(
-        `SELECT id, nombre, documento, telefono, email, created_at
-         FROM clientes
-         ORDER BY nombre ASC`,
-      )
-      .all();
+  async listClientes(includeContact: boolean): Promise<ClienteRecord[]> {
+    const rows = await this.db.all<ClienteRow>(
+      `SELECT id, nombre, documento, telefono, email, created_at
+       FROM clientes
+       ORDER BY nombre ASC`,
+    );
     return rows.map((row) => mapCliente(row, includeContact));
   }
 
-  findClienteById(id: number, includeContact: boolean): ClienteRecord | null {
-    const row = this.db
-      .prepare<ClienteRow, [number]>(
-        `SELECT id, nombre, documento, telefono, email, created_at
-         FROM clientes WHERE id = ?`,
-      )
-      .get(id);
+  async findClienteById(id: number, includeContact: boolean): Promise<ClienteRecord | null> {
+    const row = await this.db.get<ClienteRow>(
+      `SELECT id, nombre, documento, telefono, email, created_at
+       FROM clientes WHERE id = ?`,
+      [id],
+    );
     return row ? mapCliente(row, includeContact) : null;
   }
 
-  createCliente(input: CreateClienteRepoInput): ClienteRecord {
+  async createCliente(input: CreateClienteRepoInput): Promise<ClienteRecord> {
     const now = new Date().toISOString();
-    const res = this.db
-      .prepare(
-        `INSERT INTO clientes (nombre, documento, telefono, email, created_at)
-         VALUES (?, ?, ?, ?, ?)`,
-      )
-      .run(
+    const res = await this.db.run(
+      `INSERT INTO clientes (nombre, documento, telefono, email, created_at)
+       VALUES (?, ?, ?, ?, ?)`,
+      [
         input.nombre.trim(),
         input.documento ?? null,
         input.telefono ?? null,
         input.email ?? null,
         now,
-      );
+      ],
+    );
 
-    return this.findClienteById(Number(res.lastInsertRowid), true)!;
+    const created = await this.findClienteById(Number(res.lastInsertRowid), true);
+    if (!created) throw new Error('No se pudo recuperar el cliente recién creado.');
+    return created;
   }
 
   // --- Proyectos ---
 
-  listProyectos(): ProyectoRecord[] {
-    const rows = this.db
-      .prepare<ProyectoRow>(
-        `SELECT p.id, p.cliente_id, c.nombre AS cliente_nombre, p.nombre,
-                p.descripcion, p.created_at
-         FROM proyectos p
-         INNER JOIN clientes c ON c.id = p.cliente_id
-         ORDER BY p.created_at DESC, p.id DESC`,
-      )
-      .all();
+  async listProyectos(): Promise<ProyectoRecord[]> {
+    const rows = await this.db.all<ProyectoRow>(
+      `SELECT p.id, p.cliente_id, c.nombre AS cliente_nombre, p.nombre,
+              p.descripcion, p.created_at
+       FROM proyectos p
+       INNER JOIN clientes c ON c.id = p.cliente_id
+       ORDER BY p.created_at DESC, p.id DESC`,
+    );
     return rows.map(mapProyecto);
   }
 
-  findProyectoById(id: number): ProyectoRecord | null {
-    const row = this.db
-      .prepare<ProyectoRow, [number]>(
-        `SELECT p.id, p.cliente_id, c.nombre AS cliente_nombre, p.nombre,
-                p.descripcion, p.created_at
-         FROM proyectos p
-         INNER JOIN clientes c ON c.id = p.cliente_id
-         WHERE p.id = ?`,
-      )
-      .get(id);
+  async findProyectoById(id: number): Promise<ProyectoRecord | null> {
+    const row = await this.db.get<ProyectoRow>(
+      `SELECT p.id, p.cliente_id, c.nombre AS cliente_nombre, p.nombre,
+              p.descripcion, p.created_at
+       FROM proyectos p
+       INNER JOIN clientes c ON c.id = p.cliente_id
+       WHERE p.id = ?`,
+      [id],
+    );
     return row ? mapProyecto(row) : null;
   }
 
-  createProyecto(input: CreateProyectoRepoInput): ProyectoRecord {
-    const cliente = this.findClienteById(input.clienteId, false);
+  async createProyecto(input: CreateProyectoRepoInput): Promise<ProyectoRecord> {
+    const cliente = await this.findClienteById(input.clienteId, false);
     if (!cliente) {
       throw badRequest('El cliente especificado no existe.');
     }
 
     const now = new Date().toISOString();
-    const res = this.db
-      .prepare(
-        `INSERT INTO proyectos (cliente_id, nombre, descripcion, created_at)
-         VALUES (?, ?, ?, ?)`,
-      )
-      .run(input.clienteId, input.nombre.trim(), input.descripcion ?? null, now);
+    const res = await this.db.run(
+      `INSERT INTO proyectos (cliente_id, nombre, descripcion, created_at)
+       VALUES (?, ?, ?, ?)`,
+      [input.clienteId, input.nombre.trim(), input.descripcion ?? null, now],
+    );
 
-    return this.findProyectoById(Number(res.lastInsertRowid))!;
+    const created = await this.findProyectoById(Number(res.lastInsertRowid));
+    if (!created) throw new Error('No se pudo recuperar el proyecto recién creado.');
+    return created;
   }
 
   // --- Materiales ---
 
-  listMateriales(includeCost: boolean): MaterialRecord[] {
-    const rows = this.db
-      .prepare<MaterialRow>(
-        `SELECT id, nombre, unidad, costo_unitario_actual, activo
-         FROM materiales
-         ORDER BY nombre ASC`,
-      )
-      .all();
+  async listMateriales(includeCost: boolean): Promise<MaterialRecord[]> {
+    const rows = await this.db.all<MaterialRow>(
+      `SELECT id, nombre, unidad, costo_unitario_actual, activo
+       FROM materiales
+       ORDER BY nombre ASC`,
+    );
     return rows.map((row) => mapMaterial(row, includeCost));
   }
 
-  findMaterialById(id: number, includeCost: boolean): MaterialRecord | null {
-    const row = this.db
-      .prepare<MaterialRow, [number]>(
-        `SELECT id, nombre, unidad, costo_unitario_actual, activo
-         FROM materiales WHERE id = ?`,
-      )
-      .get(id);
+  async findMaterialById(id: number, includeCost: boolean): Promise<MaterialRecord | null> {
+    const row = await this.db.get<MaterialRow>(
+      `SELECT id, nombre, unidad, costo_unitario_actual, activo
+       FROM materiales WHERE id = ?`,
+      [id],
+    );
     return row ? mapMaterial(row, includeCost) : null;
   }
 
-  createMaterial(input: CreateMaterialRepoInput): MaterialRecord {
+  async createMaterial(input: CreateMaterialRepoInput): Promise<MaterialRecord> {
     const activo = input.activo === false ? 0 : 1;
     let newId: number;
     try {
-      const res = this.db
-        .prepare(
-          `INSERT INTO materiales (nombre, unidad, costo_unitario_actual, activo)
-           VALUES (?, ?, ?, ?)`,
-        )
-        .run(
-          input.nombre.trim(),
-          input.unidad.trim(),
-          roundUsd(input.costoUnitarioActual),
-          activo,
-        );
+      const res = await this.db.run(
+        `INSERT INTO materiales (nombre, unidad, costo_unitario_actual, activo)
+         VALUES (?, ?, ?, ?)`,
+        [input.nombre.trim(), input.unidad.trim(), roundUsd(input.costoUnitarioActual), activo],
+      );
       newId = Number(res.lastInsertRowid);
     } catch (err) {
       if (isUniqueConstraintError(err)) {
@@ -448,17 +422,19 @@ export class CatalogRepository {
       throw err;
     }
 
-    return this.findMaterialById(newId, true)!;
+    const created = await this.findMaterialById(newId, true);
+    if (!created) throw new Error('No se pudo recuperar el material recién creado.');
+    return created;
   }
 
-  updateMaterial(id: number, input: UpdateMaterialRepoInput): MaterialRecord {
-    const existing = this.findMaterialById(id, true);
+  async updateMaterial(id: number, input: UpdateMaterialRepoInput): Promise<MaterialRecord> {
+    const existing = await this.findMaterialById(id, true);
     if (!existing) {
       throw notFound('Material no encontrado.');
     }
 
     const sets: string[] = [];
-    const params: unknown[] = [];
+    const params: SqlValue[] = [];
 
     if (input.nombre !== undefined) {
       sets.push('nombre = ?');
@@ -483,9 +459,7 @@ export class CatalogRepository {
 
     params.push(id);
     try {
-      this.db
-        .prepare(`UPDATE materiales SET ${sets.join(', ')} WHERE id = ?`)
-        .run(...params);
+      await this.db.run(`UPDATE materiales SET ${sets.join(', ')} WHERE id = ?`, params);
     } catch (err) {
       if (isUniqueConstraintError(err)) {
         throw conflict('Ya existe otro material con ese nombre.');
@@ -493,6 +467,8 @@ export class CatalogRepository {
       throw err;
     }
 
-    return this.findMaterialById(id, true)!;
+    const updated = await this.findMaterialById(id, true);
+    if (!updated) throw notFound('Material no encontrado.');
+    return updated;
   }
 }

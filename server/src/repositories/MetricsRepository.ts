@@ -51,11 +51,11 @@ interface RoleMetricRow {
 export class MetricsRepository {
   constructor(private readonly db: SqlDatabase) {}
 
-  getProgressMetrics(): ProgressMetrics {
+  async getProgressMetrics(): Promise<ProgressMetrics> {
     const nowIso = new Date().toISOString();
 
-    const porComandaRows = this.db
-      .prepare<ComandaMetricRow>(
+    const [porComandaRows, itemRows, porEmpleadoRows, porRolRows] = await Promise.all([
+      this.db.all<ComandaMetricRow>(
         `SELECT
            c.id,
            c.codigo_comanda,
@@ -73,26 +73,13 @@ export class MetricsRepository {
          INNER JOIN proyectos p ON p.id = c.proyecto_id
          INNER JOIN clientes cl ON cl.id = c.cliente_id
          ORDER BY c.codigo_comanda DESC`,
-      )
-      .all();
-
-    const itemRows = this.db
-      .prepare<ItemBriefRow>(
+      ),
+      this.db.all<ItemBriefRow>(
         `SELECT comanda_id, producto, medida, cantidad
          FROM comanda_items
          ORDER BY id ASC`,
-      )
-      .all();
-
-    const itemsByComanda = new Map<number, ItemBriefRow[]>();
-    for (const item of itemRows) {
-      const list = itemsByComanda.get(item.comanda_id) ?? [];
-      list.push(item);
-      itemsByComanda.set(item.comanda_id, list);
-    }
-
-    const porEmpleadoRows = this.db
-      .prepare<EmpleadoMetricRow, [string]>(
+      ),
+      this.db.all<EmpleadoMetricRow>(
         `SELECT
            emp.id AS empleado_id,
            emp.nombre,
@@ -110,11 +97,9 @@ export class MetricsRepository {
          FROM empleados emp
          INNER JOIN roles r ON r.id = emp.rol_id
          ORDER BY r.id ASC, emp.nombre ASC`,
-      )
-      .all(nowIso);
-
-    const porRolRows = this.db
-      .prepare<RoleMetricRow>(
+        [nowIso],
+      ),
+      this.db.all<RoleMetricRow>(
         `SELECT
            r.codigo AS rol_codigo,
            r.nombre AS rol_nombre,
@@ -125,30 +110,43 @@ export class MetricsRepository {
            (SELECT COUNT(*) FROM comanda_checklist ck INNER JOIN comanda_etapas e ON e.id = ck.etapa_id WHERE e.rol_id = r.id AND ck.completado = 1) AS checks_completados
          FROM roles r
          ORDER BY r.id ASC`,
-      )
-      .all();
+      ),
+    ]);
+
+    const itemsByComanda = new Map<number, ItemBriefRow[]>();
+    for (const item of itemRows) {
+      const comandaId = Number(item.comanda_id);
+      const list = itemsByComanda.get(comandaId) ?? [];
+      list.push(item);
+      itemsByComanda.set(comandaId, list);
+    }
 
     const porComanda = porComandaRows.map((row) => {
+      const id = Number(row.id);
+      const etapasTotal = Number(row.etapas_total);
+      const etapasCompletadas = Number(row.etapas_completadas);
+      const checksTotal = Number(row.checks_total);
+      const checksCompletados = Number(row.checks_completados);
       const progresoPct = computeComandaProgressPct(
-        row.checks_total,
-        row.checks_completados,
-        row.etapas_total,
-        row.etapas_completadas,
+        checksTotal,
+        checksCompletados,
+        etapasTotal,
+        etapasCompletadas,
       );
       return {
-        id: row.id,
+        id,
         codigoComanda: row.codigo_comanda,
         proyectoNombre: row.proyecto_nombre,
         clienteNombre: row.cliente_nombre,
         estadoGeneral: row.estado_general,
-        itemsResumen: buildItemsResumen(itemsByComanda.get(row.id) ?? []),
+        itemsResumen: buildItemsResumen(itemsByComanda.get(id) ?? []),
         progresoPct,
-        etapasTotal: row.etapas_total,
-        etapasCompletadas: row.etapas_completadas,
-        checksTotal: row.checks_total,
-        checksCompletados: row.checks_completados,
-        costoMaterialesUsd: roundUsd(row.costo_materiales_usd),
-        precioVentaUsd: row.precio_venta_usd,
+        etapasTotal,
+        etapasCompletadas,
+        checksTotal,
+        checksCompletados,
+        costoMaterialesUsd: roundUsd(Number(row.costo_materiales_usd)),
+        precioVentaUsd: Number(row.precio_venta_usd),
         updatedAt: row.updated_at,
       };
     });
@@ -173,32 +171,38 @@ export class MetricsRepository {
       },
       porComanda,
       porEmpleado: porEmpleadoRows.map((row) => ({
-        empleadoId: row.empleado_id,
+        empleadoId: Number(row.empleado_id),
         nombre: row.nombre,
         usuario: row.usuario,
         rolCodigo: row.rol_codigo,
         rolNombre: row.rol_nombre,
-        activo: row.activo === 1,
-        checksCompletados: row.checks_completados,
-        etapasDeSuRol: row.etapas_de_su_rol,
+        activo: Number(row.activo) === 1,
+        checksCompletados: Number(row.checks_completados),
+        etapasDeSuRol: Number(row.etapas_de_su_rol),
         ultimoLoginAt: row.ultimo_login_at,
-        sesionActiva: row.sesion_activa === 1,
+        sesionActiva: Number(row.sesion_activa) === 1,
       })),
-      porRol: porRolRows.map((row) => ({
-        rolCodigo: row.rol_codigo,
-        rolNombre: row.rol_nombre,
-        etapasTotal: row.etapas_total,
-        etapasCompletadas: row.etapas_completadas,
-        etapasEnProceso: row.etapas_en_proceso,
-        checksTotal: row.checks_total,
-        checksCompletados: row.checks_completados,
-        progresoPct: computeComandaProgressPct(
-          row.checks_total,
-          row.checks_completados,
-          row.etapas_total,
-          row.etapas_completadas,
-        ),
-      })),
+      porRol: porRolRows.map((row) => {
+        const etapasTotal = Number(row.etapas_total);
+        const etapasCompletadas = Number(row.etapas_completadas);
+        const checksTotal = Number(row.checks_total);
+        const checksCompletados = Number(row.checks_completados);
+        return {
+          rolCodigo: row.rol_codigo,
+          rolNombre: row.rol_nombre,
+          etapasTotal,
+          etapasCompletadas,
+          etapasEnProceso: Number(row.etapas_en_proceso),
+          checksTotal,
+          checksCompletados,
+          progresoPct: computeComandaProgressPct(
+            checksTotal,
+            checksCompletados,
+            etapasTotal,
+            etapasCompletadas,
+          ),
+        };
+      }),
     };
   }
 }

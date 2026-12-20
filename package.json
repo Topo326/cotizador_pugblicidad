@@ -7,6 +7,7 @@
   "scripts": {
     "dev": "vite",
     "dev:server": "tsx watch server/src/index.ts",
+    "start:server": "tsx server/src/index.ts",
     "dev:all": "node scripts/dev.mjs",
     "db:seed": "tsx server/src/db/seed.ts",
     "build": "tsc --noEmit && vite build",
@@ -16,12 +17,12 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "better-sqlite3": "^13.2.0",
+    "@libsql/client": "^0.18.0",
+    "dotenv": "^18.0.10",
     "fastify": "^5.12.10",
     "three": "^0.187.0"
   },
   "devDependencies": {
-    "@types/better-sqlite3": "^9.6.0",
     "@types/node": "^26.6.11",
     "@types/three": "^0.187.0",
     "tsx": "^4.23.16",

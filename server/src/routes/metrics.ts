@@ -8,6 +8,6 @@ export function registerMetricsRoutes(
   guards: AuthGuards,
 ): void {
   app.get('/api/metricas/avance', { preHandler: guards.requireAdmin }, async () => {
-    return metricsRepo.getProgressMetrics();
+    return await metricsRepo.getProgressMetrics();
   });
 }

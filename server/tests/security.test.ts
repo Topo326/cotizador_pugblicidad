@@ -17,8 +17,8 @@ describe('AppSec Security Suite — Agencia Pugblicidad', () => {
   let app: FastifyInstance;
 
   beforeEach(async () => {
-    db = openDatabase(':memory:');
-    seedDatabase(db);
+    db = await openDatabase(':memory:');
+    await seedDatabase(db);
     app = buildApp(db, {
       allowedOrigins: ['https://pugblicidad.example.com', 'http://localhost:5173'],
     });
@@ -50,10 +50,8 @@ describe('AppSec Security Suite — Agencia Pugblicidad', () => {
     }
 
     // Confirmar que las tablas siguen intactas y PUG-9X4K2M sigue accesible
-    const countRow = db
-      .prepare<{ count: number }>('SELECT COUNT(*) AS count FROM comandas')
-      .get();
-    expect(countRow?.count).toBe(5);
+    const countRow = await db.get<{ count: number }>('SELECT COUNT(*) AS count FROM comandas');
+    expect(Number(countRow?.count)).toBe(5);
 
     const validPub = await app.inject({
       method: 'GET',

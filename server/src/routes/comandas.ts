@@ -61,7 +61,7 @@ export function registerComandaRoutes(
   guards: AuthGuards,
 ): void {
   app.get('/api/comandas', { preHandler: guards.requireAuth }, async (request) => {
-    return comandaRepo.listComandas(request.authUser!);
+    return await comandaRepo.listComandas(request.authUser!);
   });
 
   app.get<{ Params: { id: string } }>(
@@ -69,7 +69,7 @@ export function registerComandaRoutes(
     { preHandler: guards.requireAuth },
     async (request) => {
       const id = parsePositiveIntParam(request.params.id, 'id');
-      return comandaRepo.getComandaDetail(id, request.authUser!);
+      return await comandaRepo.getComandaDetail(id, request.authUser!);
     },
   );
 
@@ -149,7 +149,7 @@ export function registerComandaRoutes(
         adjuntos = body.adjuntos.map((rawAdj) => parseAdjuntoInput(rawAdj));
       }
 
-      const created = comandaRepo.createComanda(
+      const created = await comandaRepo.createComanda(
         {
           proyectoId,
           clienteId,
@@ -176,7 +176,7 @@ export function registerComandaRoutes(
       const comandaId = parsePositiveIntParam(request.params.id, 'id');
       const body = asRecord(request.body);
       const estadoGeneral = requireEnum(body.estadoGeneral, ESTADOS_COMANDA, 'estadoGeneral');
-      return comandaRepo.updateComandaEstado(comandaId, estadoGeneral, request.authUser!);
+      return await comandaRepo.updateComandaEstado(comandaId, estadoGeneral, request.authUser!);
     },
   );
 
@@ -188,7 +188,7 @@ export function registerComandaRoutes(
       const checkId = parsePositiveIntParam(request.params.checkId, 'checkId');
       const body = asRecord(request.body);
       const completado = requireBoolean(body, 'completado');
-      return comandaRepo.toggleChecklistItem(comandaId, checkId, completado, request.authUser!);
+      return await comandaRepo.toggleChecklistItem(comandaId, checkId, completado, request.authUser!);
     },
   );
 
@@ -198,7 +198,7 @@ export function registerComandaRoutes(
     async (request, reply) => {
       const comandaId = parsePositiveIntParam(request.params.id, 'id');
       const adjunto = parseAdjuntoInput(request.body);
-      const created = comandaRepo.addAdjunto(comandaId, adjunto, request.authUser!);
+      const created = await comandaRepo.addAdjunto(comandaId, adjunto, request.authUser!);
       return reply.code(201).send(created);
     },
   );

@@ -39,12 +39,12 @@ export function registerCatalogRoutes(
 ): void {
   // --- Roles ---
   app.get('/api/roles', { preHandler: guards.requireAuth }, async () => {
-    return catalogRepo.listRoles();
+    return await catalogRepo.listRoles();
   });
 
   // --- Empleados (solo Admin) ---
   app.get('/api/empleados', { preHandler: guards.requireAdmin }, async () => {
-    return catalogRepo.listEmpleados();
+    return await catalogRepo.listEmpleados();
   });
 
   app.post('/api/empleados', { preHandler: guards.requireAdmin }, async (request, reply) => {
@@ -54,7 +54,7 @@ export function registerCatalogRoutes(
       throw badRequest('La contraseña debe tener al menos 6 caracteres.');
     }
 
-    const created = catalogRepo.createEmpleado({
+    const created = await catalogRepo.createEmpleado({
       nombre: requireString(body, 'nombre', { maxLength: 120 }),
       usuario: validateUsuario(body.usuario, 'usuario'),
       password,
@@ -72,7 +72,7 @@ export function registerCatalogRoutes(
     async (request) => {
       const id = parsePositiveIntParam(request.params.id, 'id');
       const body = asRecord(request.body);
-      return catalogRepo.updateEmpleado(id, {
+      return await catalogRepo.updateEmpleado(id, {
         nombre: optionalString(body, 'nombre') ?? undefined,
         password: optionalString(body, 'password') ?? undefined,
         rolId: optionalPositiveInt(body, 'rolId'),
@@ -89,14 +89,14 @@ export function registerCatalogRoutes(
     async (request) => {
       const rawLimit = request.query?.limit;
       const limit = rawLimit ? Number.parseInt(rawLimit, 10) : 100;
-      return authRepo.listSesiones(Number.isFinite(limit) ? limit : 100);
+      return await authRepo.listSesiones(Number.isFinite(limit) ? limit : 100);
     },
   );
 
   // --- Clientes ---
   app.get('/api/clientes', { preHandler: guards.requireAuth }, async (request) => {
     const user = request.authUser!;
-    return catalogRepo.listClientes(user.esAdmin || user.puedeCrearComandas);
+    return await catalogRepo.listClientes(user.esAdmin || user.puedeCrearComandas);
   });
 
   app.post(
@@ -104,7 +104,7 @@ export function registerCatalogRoutes(
     { preHandler: guards.requireRoles('administrador', 'atencion_cliente') },
     async (request, reply) => {
       const body = asRecord(request.body);
-      const created = catalogRepo.createCliente({
+      const created = await catalogRepo.createCliente({
         nombre: requireString(body, 'nombre'),
         documento: optionalString(body, 'documento'),
         telefono: optionalString(body, 'telefono'),
@@ -116,7 +116,7 @@ export function registerCatalogRoutes(
 
   // --- Proyectos ---
   app.get('/api/proyectos', { preHandler: guards.requireAuth }, async () => {
-    return catalogRepo.listProyectos();
+    return await catalogRepo.listProyectos();
   });
 
   app.post(
@@ -124,7 +124,7 @@ export function registerCatalogRoutes(
     { preHandler: guards.requireRoles('administrador', 'atencion_cliente') },
     async (request, reply) => {
       const body = asRecord(request.body);
-      const created = catalogRepo.createProyecto({
+      const created = await catalogRepo.createProyecto({
         clienteId: requirePositiveInt(body, 'clienteId'),
         nombre: requireString(body, 'nombre'),
         descripcion: optionalString(body, 'descripcion'),
@@ -135,12 +135,12 @@ export function registerCatalogRoutes(
 
   // --- Materiales ---
   app.get('/api/materiales', { preHandler: guards.requireAuth }, async (request) => {
-    return catalogRepo.listMateriales(request.authUser!.puedeVerCostos);
+    return await catalogRepo.listMateriales(request.authUser!.puedeVerCostos);
   });
 
   app.post('/api/materiales', { preHandler: guards.requireAdmin }, async (request, reply) => {
     const body = asRecord(request.body);
-    const created = catalogRepo.createMaterial({
+    const created = await catalogRepo.createMaterial({
       nombre: requireString(body, 'nombre'),
       unidad: requireString(body, 'unidad'),
       costoUnitarioActual: requireNumber(body, 'costoUnitarioActual', { min: 0 }),
@@ -155,7 +155,7 @@ export function registerCatalogRoutes(
     async (request) => {
       const id = parsePositiveIntParam(request.params.id, 'id');
       const body = asRecord(request.body);
-      return catalogRepo.updateMaterial(id, {
+      return await catalogRepo.updateMaterial(id, {
         nombre: optionalString(body, 'nombre') ?? undefined,
         unidad: optionalString(body, 'unidad') ?? undefined,
         costoUnitarioActual: optionalNumber(body, 'costoUnitarioActual', { min: 0 }),

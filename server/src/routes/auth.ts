@@ -116,7 +116,7 @@ export function registerAuthRoutes(
 
     const password = requireString(body, 'password', { maxLength: 200 });
 
-    const record = authRepo.findEmpleadoByUsuario(usuario);
+    const record = await authRepo.findEmpleadoByUsuario(usuario);
     if (!record || !record.user.activo || !verifyPassword(password, record.passwordHash)) {
       rateLimiters.loginByIp.hit(ipKey);
       rateLimiters.loginByUser.hit(userKey);
@@ -127,7 +127,7 @@ export function registerAuthRoutes(
 
     const token = generateSessionToken();
     const tokenHash = hashSessionToken(token);
-    const session = authRepo.createSession(record.user.id, tokenHash, SESSION_TTL_SECONDS / 3600);
+    const session = await authRepo.createSession(record.user.id, tokenHash, SESSION_TTL_SECONDS / 3600);
 
     reply.header('Set-Cookie', buildSessionCookieHeader(token, SESSION_TTL_SECONDS));
 
@@ -143,7 +143,7 @@ export function registerAuthRoutes(
     reply.header('Cache-Control', 'no-store');
     const token = extractSessionToken(request);
     if (token) {
-      authRepo.revokeSession(hashSessionToken(token));
+      await authRepo.revokeSession(hashSessionToken(token));
     }
     reply.header('Set-Cookie', buildClearSessionCookieHeader());
     return reply.code(200).send({ ok: true });

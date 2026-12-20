@@ -45,8 +45,8 @@ describe('Agencia Pugblicidad API — ERD Oficial 12 tablas + 10 roles', () => {
   let app: FastifyInstance;
 
   beforeEach(async () => {
-    db = openDatabase(':memory:');
-    seedDatabase(db);
+    db = await openDatabase(':memory:');
+    await seedDatabase(db);
     app = buildApp(db);
     await app.ready();
   });
@@ -497,5 +497,42 @@ describe('Agencia Pugblicidad API — ERD Oficial 12 tablas + 10 roles', () => {
     });
     expect(deliveredRes.statusCode).toBe(200);
     expect(deliveredRes.json<ComandaDetail>().estadoGeneral).toBe('entregada');
+  });
+
+  it('7. Conexión inteligente en NODE_ENV=test e idempotencia estricta de seedDatabase', async () => {
+    const prevNodeEnv = process.env.NODE_ENV;
+    const prevUrl = process.env.TURSO_DATABASE_URL;
+    const prevToken = process.env.TURSO_AUTH_TOKEN;
+
+    process.env.NODE_ENV = 'test';
+    process.env.TURSO_DATABASE_URL = 'libsql://fake-test-host.turso.io';
+    process.env.TURSO_AUTH_TOKEN = 'fake-token';
+
+    let testDb: SqlDatabase | null = null;
+    try {
+      testDb = await openDatabase();
+      expect(testDb.url).toBe(':memory:');
+      expect(testDb.isRemote).toBe(false);
+
+      const firstSeed = await seedDatabase(testDb);
+      expect(firstSeed.seeded).toBe(true);
+      const secondSeed = await seedDatabase(testDb);
+      expect(secondSeed.seeded).toBe(false);
+
+      const rolesCount = await testDb.get<{ count: number }>('SELECT COUNT(*) AS count FROM roles');
+      const empCount = await testDb.get<{ count: number }>('SELECT COUNT(*) AS count FROM empleados');
+      const cmdCount = await testDb.get<{ count: number }>('SELECT COUNT(*) AS count FROM comandas');
+      expect(Number(rolesCount?.count)).toBe(10);
+      expect(Number(empCount?.count)).toBe(10);
+      expect(Number(cmdCount?.count)).toBe(5);
+    } finally {
+      testDb?.close();
+      if (prevNodeEnv === undefined) delete process.env.NODE_ENV;
+      else process.env.NODE_ENV = prevNodeEnv;
+      if (prevUrl === undefined) delete process.env.TURSO_DATABASE_URL;
+      else process.env.TURSO_DATABASE_URL = prevUrl;
+      if (prevToken === undefined) delete process.env.TURSO_AUTH_TOKEN;
+      else process.env.TURSO_AUTH_TOKEN = prevToken;
+    }
   });
 });
