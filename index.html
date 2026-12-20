@@ -30,21 +30,32 @@
             </svg>
           </div>
           <div>
-            <h1><span id="brand-name">Agencia Pugblicidad</span><span class="pill">COTIZADOR 3D</span></h1>
+            <h1>
+              <span id="brand-name">Agencia Pugblicidad</span>
+              <span id="brand-pill" class="pill">TALLER VISUAL</span>
+              <span id="backend-mode-badge" class="mode-badge is-demo" title="Estado de conexión con el servidor operativo">Verificando…</span>
+            </h1>
             <p class="muted small">Visor WebGL interactivo · Fachadas ACM · Corpóreos · Caja de luz · Neón Flex</p>
           </div>
         </div>
-        <nav class="tabs" aria-label="Secciones">
-          <button type="button" id="tab-btn-cotizador" data-action="tab" data-arg="cotizador" class="tab-btn">Cotizador 3D</button>
-          <button type="button" id="tab-btn-cliente" data-action="tab" data-arg="cliente" class="tab-btn">Vista Cliente</button>
-          <button type="button" id="tab-btn-taller" data-action="tab" data-arg="taller" class="tab-btn">Modo Taller</button>
-          <button type="button" id="tab-btn-costos" data-action="tab" data-arg="costos" class="tab-btn">Configurar Costos</button>
-        </nav>
+        <nav class="tabs" id="main-nav" aria-label="Secciones"></nav>
       </header>
 
       <main class="content">
+        <!-- ============ VISTA PÚBLICA: LANDING ============ -->
+        <section id="tab-landing" class="tab-panel"></section>
+
+        <!-- ============ VISTA PÚBLICA: CONSULTAR COMANDA ============ -->
+        <section id="tab-consulta" class="tab-panel hidden"></section>
+
+        <!-- ============ VISTA PÚBLICA: ACCESO EQUIPO ============ -->
+        <section id="tab-login" class="tab-panel hidden"></section>
+
+        <!-- ============ VISTA AUTENTICADA: BANDEJA / TABLERO OPERACIONES ============ -->
+        <section id="tab-operaciones" class="tab-panel hidden"></section>
+
         <!-- ============ PESTAÑA: COTIZADOR ============ -->
-        <section id="tab-cotizador" class="tab-panel">
+        <section id="tab-cotizador" class="tab-panel hidden">
           <div class="layout-3">
             <!-- Columna izquierda: controles -->
             <div class="col col-controls">
@@ -263,6 +274,9 @@
                 </div>
                 <div id="breakdown" class="breakdown"></div>
                 <button type="button" class="btn btn-primary full" data-action="add-cart">＋ Agregar a la cesta</button>
+                <button type="button" id="btn-send-to-comanda" class="btn btn-ghost full hidden" data-action="send-to-comanda">
+                  ↗ Crear Comanda con este diseño 3D
+                </button>
               </div>
 
               <div class="card card-accent">
@@ -296,6 +310,13 @@
 
         <!-- ============ PESTAÑA: VISTA CLIENTE ============ -->
         <section id="tab-cliente" class="tab-panel hidden">
+          <div id="client-readonly-banner" class="readonly-banner hidden">
+            <div class="row wrap">
+              <span class="pill">VISTA 3D SOLO LECTURA</span>
+              <span id="client-readonly-code" class="small bold white">Comanda</span>
+            </div>
+            <button type="button" class="btn btn-primary btn-sm" data-action="exit-public-3d">← Volver al seguimiento de comanda</button>
+          </div>
           <div class="client-stage">
             <div id="slot-cliente" class="slot slot-fill"></div>
             <div class="client-card">
@@ -325,6 +346,13 @@
 
         <!-- ============ PESTAÑA: MODO TALLER ============ -->
         <section id="tab-taller" class="tab-panel hidden">
+          <div id="taller-back-banner" class="readonly-banner hidden">
+            <div class="row wrap">
+              <span class="pill">ORDEN DE TALLER</span>
+              <span id="taller-active-code" class="small bold white">—</span>
+            </div>
+            <button type="button" class="btn btn-ghost btn-sm" data-action="exit-taller-origin">← Volver a la bandeja</button>
+          </div>
           <div class="card card-accent row between wrap">
             <div>
               <div class="row"><span class="dot"></span><span class="accent upper bold small">Agencia Pugblicidad — Orden de producción</span></div>
@@ -371,6 +399,7 @@
             </div>
           </div>
           <div id="costs-form" class="costs-grid"></div>
+          <div id="admin-materials-panel"></div>
         </section>
       </main>
     </div>
