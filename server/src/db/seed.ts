@@ -472,7 +472,7 @@ export function seedDatabase(db: SqlDatabase): { seeded: boolean } {
       const e2Res = insertEtapa.run(
         cmd1Id,
         roleIds.get('plotter')!,
-        'Plotter',
+        'Plotter impresión',
         2,
         'en_proceso',
         '2026-12-19T09:30:00.000Z',
@@ -751,6 +751,542 @@ export function seedDatabase(db: SqlDatabase): { seeded: boolean } {
         'https://drive.google.com/file/d/demo-cmd-0002-pago/view',
         'comprobante',
         empleadoIds.get('atencion')!,
+        NOW,
+      ).changes;
+    }
+
+    // 6C. Comanda PUG-5D8V3K — Darwin Villasmil (Cuadro de fotografía en acrílico)
+    if (!findComanda.get('PUG-5D8V3K')) {
+      const darwinId = ensureCliente(
+        'Darwin Villasmil',
+        '13.000.938',
+        '+58 412 555 0938',
+        'darwin.villasmil@ejemplo.com',
+      );
+      const proyectoDarwinId = ensureProyecto(
+        darwinId,
+        'Cuadros Fotográficos en Acrílico',
+        'Cuadros fotográficos en acrílico cristal con vinilo HD, corte láser de precisión y armado.',
+      );
+
+      const mats3 = [
+        { nombre: 'Acrílico', cantidad: 1.5 },
+        { nombre: 'Vinilo', cantidad: 1.5 },
+      ] as const;
+      const margen3 = 45;
+      const { precioVenta: precioVenta3 } = calcPrecioVenta(mats3, margen3);
+
+      const cmd3Res = insertComanda.run(
+        'PUG-5D8V3K',
+        proyectoDarwinId,
+        darwinId,
+        'en_proceso',
+        'Retirar film protector del acrílico justo antes del montaje final para evitar rayas.',
+        null,
+        margen3,
+        precioVenta3,
+        '2026-12-19T10:30:00.000Z',
+        NOW,
+      );
+      totalChanges += cmd3Res.changes;
+      const cmd3Id = Number(cmd3Res.lastInsertRowid);
+
+      totalChanges += insertItem.run(
+        cmd3Id,
+        'Cuadro de fotografía en acrílico',
+        '30x30 cm',
+        2,
+        'Acrílico cristal con corte láser e impresión en vinilo HD',
+      ).changes;
+      totalChanges += insertItem.run(
+        cmd3Id,
+        'Cuadro de fotografía en acrílico',
+        '50x60 cm',
+        1,
+        'Acabado brillante con separadores listos para colgar',
+      ).changes;
+
+      const d1Res = insertEtapa.run(
+        cmd3Id,
+        roleIds.get('disenador')!,
+        'Diseño',
+        1,
+        'completada',
+        '2026-12-19T11:00:00.000Z',
+        '2026-12-19T13:15:00.000Z',
+      );
+      totalChanges += d1Res.changes;
+      const d1Id = Number(d1Res.lastInsertRowid);
+      totalChanges += insertChecklist.run(
+        d1Id,
+        'Ajuste de color y encuadre de fotografías para acrílico',
+        1,
+        empleadoIds.get('disenador')!,
+        '2026-12-19T12:30:00.000Z',
+      ).changes;
+      totalChanges += insertChecklist.run(
+        d1Id,
+        'Exportar vectores de corte láser 30x30 y 50x60',
+        1,
+        empleadoIds.get('disenador')!,
+        '2026-12-19T13:15:00.000Z',
+      ).changes;
+
+      const d2Res = insertEtapa.run(
+        cmd3Id,
+        roleIds.get('plotter')!,
+        'Plotter impresión',
+        2,
+        'pendiente',
+        null,
+        null,
+      );
+      totalChanges += d2Res.changes;
+      const d2Id = Number(d2Res.lastInsertRowid);
+      totalChanges += insertChecklist.run(
+        d2Id,
+        'Imprimir vinilos fotográficos HD para 2× 30x30 y 1× 50x60',
+        0,
+        null,
+        null,
+      ).changes;
+      totalChanges += insertChecklist.run(
+        d2Id,
+        'Laminar y revisar ausencia de defectos de tinta',
+        0,
+        null,
+        null,
+      ).changes;
+
+      const d3Res = insertEtapa.run(
+        cmd3Id,
+        roleIds.get('corte_laser')!,
+        'Corte láser',
+        3,
+        'pendiente',
+        null,
+        null,
+      );
+      totalChanges += d3Res.changes;
+      const d3Id = Number(d3Res.lastInsertRowid);
+      totalChanges += insertChecklist.run(
+        d3Id,
+        'Cortar 2 placas de acrílico 30x30 y 1 placa 50x60',
+        0,
+        null,
+        null,
+      ).changes;
+      totalChanges += insertChecklist.run(
+        d3Id,
+        'Pulir cantos y perforar fijaciones',
+        0,
+        null,
+        null,
+      ).changes;
+
+      const d4Res = insertEtapa.run(
+        cmd3Id,
+        roleIds.get('armador')!,
+        'Armado',
+        4,
+        'pendiente',
+        null,
+        null,
+      );
+      totalChanges += d4Res.changes;
+      const d4Id = Number(d4Res.lastInsertRowid);
+      totalChanges += insertChecklist.run(
+        d4Id,
+        'Montar vinilo sobre acrílico sin burbujas',
+        0,
+        null,
+        null,
+      ).changes;
+      totalChanges += insertChecklist.run(
+        d4Id,
+        'Control final, protección de caras y embalaje',
+        0,
+        null,
+        null,
+      ).changes;
+
+      for (const m of mats3) {
+        const info = materialInfo.get(m.nombre)!;
+        totalChanges += insertComandaMaterial.run(cmd3Id, info.id, m.cantidad, info.costo).changes;
+      }
+
+      totalChanges += insertAdjunto.run(
+        cmd3Id,
+        'Artes_Cuadros_Acrilico_Darwin.pdf',
+        'https://drive.google.com/drive/folders/demo-cmd-0003-diseno',
+        'diseno',
+        empleadoIds.get('disenador')!,
+        NOW,
+      ).changes;
+      totalChanges += insertAdjunto.run(
+        cmd3Id,
+        'Referencias_Fotos_Darwin.jpg',
+        'https://drive.google.com/file/d/demo-cmd-0003-ref/view',
+        'referencia',
+        empleadoIds.get('atencion')!,
+        NOW,
+      ).changes;
+      totalChanges += insertAdjunto.run(
+        cmd3Id,
+        'Comprobante_Anticipo_Darwin.pdf',
+        'https://drive.google.com/file/d/demo-cmd-0003-pago/view',
+        'comprobante',
+        empleadoIds.get('atencion')!,
+        NOW,
+      ).changes;
+    }
+
+    // 6D. Comanda PUG-3M6T9H — Boutique Nova S.A. (Pack DTF + Banners + Stickers)
+    if (!findComanda.get('PUG-3M6T9H')) {
+      const novaId = ensureCliente(
+        'Boutique Nova S.A.',
+        'J-50234891-2',
+        '+58 414 555 0891',
+        'compras@boutiquenova.com',
+      );
+      const proyectoNovaId = ensureProyecto(
+        novaId,
+        'Campaña Inauguración Nova',
+        'Material promocional de lanzamiento: impresión DTF textil, lonas banner y stickers troquelados.',
+      );
+
+      const mats4 = [
+        { nombre: 'Impresión DTF', cantidad: 6 },
+        { nombre: 'Lona Banner', cantidad: 4.5 },
+        { nombre: 'Vinilo', cantidad: 2 },
+      ] as const;
+      const margen4 = 45;
+      const { precioVenta: precioVenta4 } = calcPrecioVenta(mats4, margen4);
+
+      const cmd4Res = insertComanda.run(
+        'PUG-3M6T9H',
+        proyectoNovaId,
+        novaId,
+        'en_proceso',
+        'Cliente necesita las franelas DTF listas primero para evento del viernes.',
+        null,
+        margen4,
+        precioVenta4,
+        '2026-12-18T09:00:00.000Z',
+        NOW,
+      );
+      totalChanges += cmd4Res.changes;
+      const cmd4Id = Number(cmd4Res.lastInsertRowid);
+
+      totalChanges += insertItem.run(
+        cmd4Id,
+        'Impresión DTF Textil',
+        '6 metros lineales',
+        1,
+        'Listo para planchar en franelas negras de uniforme',
+      ).changes;
+      totalChanges += insertItem.run(
+        cmd4Id,
+        'Banner exterior en lona 13oz',
+        '150x300 cm',
+        1,
+        'Dobladillo perimetral y ojales metálicos cada 50 cm',
+      ).changes;
+      totalChanges += insertItem.run(
+        cmd4Id,
+        'Stickers troquelados circulares',
+        '5x5 cm',
+        200,
+        'Vinilo adhesivo laminado brillante para empaques',
+      ).changes;
+
+      const n1Res = insertEtapa.run(
+        cmd4Id,
+        roleIds.get('disenador')!,
+        'Diseño',
+        1,
+        'completada',
+        '2026-12-18T10:00:00.000Z',
+        '2026-12-18T13:00:00.000Z',
+      );
+      const n1Id = Number(n1Res.lastInsertRowid);
+      totalChanges += n1Res.changes;
+      totalChanges += insertChecklist.run(
+        n1Id,
+        'Montar mesa de impresión DTF de 6 metros',
+        1,
+        empleadoIds.get('disenador')!,
+        '2026-12-18T11:30:00.000Z',
+      ).changes;
+      totalChanges += insertChecklist.run(
+        n1Id,
+        'Aprobar arte final de banner y troquel de stickers',
+        1,
+        empleadoIds.get('disenador')!,
+        '2026-12-18T13:00:00.000Z',
+      ).changes;
+
+      const n2Res = insertEtapa.run(
+        cmd4Id,
+        roleIds.get('dtf')!,
+        'Impresión DTF',
+        2,
+        'en_proceso',
+        '2026-12-19T09:00:00.000Z',
+        null,
+      );
+      const n2Id = Number(n2Res.lastInsertRowid);
+      totalChanges += n2Res.changes;
+      totalChanges += insertChecklist.run(
+        n2Id,
+        'Imprimir rollo DTF de 6 m con cama blanca',
+        1,
+        empleadoIds.get('dtf')!,
+        '2026-12-19T11:20:00.000Z',
+      ).changes;
+      totalChanges += insertChecklist.run(
+        n2Id,
+        'Aplicar polvo poliamida y curar en horno',
+        0,
+        null,
+        null,
+      ).changes;
+
+      const n3Res = insertEtapa.run(
+        cmd4Id,
+        roleIds.get('plotter')!,
+        'Plotter impresión',
+        3,
+        'pendiente',
+        null,
+        null,
+      );
+      const n3Id = Number(n3Res.lastInsertRowid);
+      totalChanges += n3Res.changes;
+      totalChanges += insertChecklist.run(
+        n3Id,
+        'Imprimir banner 150x300 cm en lona 13oz',
+        0,
+        null,
+        null,
+      ).changes;
+      totalChanges += insertChecklist.run(
+        n3Id,
+        'Imprimir y troquelar 200 stickers circulares',
+        0,
+        null,
+        null,
+      ).changes;
+
+      const n4Res = insertEtapa.run(
+        cmd4Id,
+        roleIds.get('ayudante_auxiliar')!,
+        'Acabado y embalaje',
+        4,
+        'pendiente',
+        null,
+        null,
+      );
+      const n4Id = Number(n4Res.lastInsertRowid);
+      totalChanges += n4Res.changes;
+      totalChanges += insertChecklist.run(
+        n4Id,
+        'Colocar ojales metálicos al banner y depilar stickers',
+        0,
+        null,
+        null,
+      ).changes;
+      totalChanges += insertChecklist.run(
+        n4Id,
+        'Empacar rollo DTF, banner y stickers por separado',
+        0,
+        null,
+        null,
+      ).changes;
+
+      for (const m of mats4) {
+        const info = materialInfo.get(m.nombre)!;
+        totalChanges += insertComandaMaterial.run(cmd4Id, info.id, m.cantidad, info.costo).changes;
+      }
+
+      totalChanges += insertAdjunto.run(
+        cmd4Id,
+        'Mesa_DTF_y_Banner_Nova.pdf',
+        'https://drive.google.com/drive/folders/demo-cmd-0004-diseno',
+        'diseno',
+        empleadoIds.get('disenador')!,
+        NOW,
+      ).changes;
+    }
+
+    // 6E. Comanda PUG-8W2C4P — Clínica Dental Sonrisa (Neón Flex + Pendones Roll-up — completada 100%)
+    if (!findComanda.get('PUG-8W2C4P')) {
+      const clinicaId = ensureCliente(
+        'Clínica Dental Sonrisa',
+        'J-41987654-1',
+        '+58 412 555 0654',
+        'contacto@clinicasonrisa.com',
+      );
+      const proyectoClinicaId = ensureProyecto(
+        clinicaId,
+        'Señalización Recepción Sonrisa',
+        'Letrero luminoso Neón Flex para recepción y pendones informativos para sala de espera.',
+      );
+
+      const mats5 = [
+        { nombre: 'Neón Flex 12V', cantidad: 8 },
+        { nombre: 'Acrílico', cantidad: 0.7 },
+        { nombre: 'Fuente 12V 20A', cantidad: 1 },
+        { nombre: 'Lona Banner', cantidad: 3.2 },
+      ] as const;
+      const margen5 = 45;
+      const { precioVenta: precioVenta5 } = calcPrecioVenta(mats5, margen5);
+
+      const cmd5Res = insertComanda.run(
+        'PUG-8W2C4P',
+        proyectoClinicaId,
+        clinicaId,
+        'completada',
+        'Orden finalizada y probada en banco 24 h. Pendiente coordinar retiro o entrega.',
+        null,
+        margen5,
+        precioVenta5,
+        '2026-12-12T10:00:00.000Z',
+        NOW,
+      );
+      totalChanges += cmd5Res.changes;
+      const cmd5Id = Number(cmd5Res.lastInsertRowid);
+
+      totalChanges += insertItem.run(
+        cmd5Id,
+        'Letrero Neón Flex "SONRISA"',
+        '140x50 cm',
+        1,
+        'Base acrílico transparente con separadores cromados',
+      ).changes;
+      totalChanges += insertItem.run(
+        cmd5Id,
+        'Pendón Roll-up',
+        '80x200 cm',
+        2,
+        'Estructura aluminio con lona mate y bolso de transporte',
+      ).changes;
+
+      const c1Res = insertEtapa.run(
+        cmd5Id,
+        roleIds.get('disenador')!,
+        'Diseño',
+        1,
+        'completada',
+        '2026-12-12T11:00:00.000Z',
+        '2026-12-12T16:00:00.000Z',
+      );
+      const c1Id = Number(c1Res.lastInsertRowid);
+      totalChanges += c1Res.changes;
+      totalChanges += insertChecklist.run(
+        c1Id,
+        'Trazar recorrido de manguera Neón Flex',
+        1,
+        empleadoIds.get('disenador')!,
+        '2026-12-12T14:00:00.000Z',
+      ).changes;
+      totalChanges += insertChecklist.run(
+        c1Id,
+        'Preparar artes 80x200 cm para 2 pendones Roll-up',
+        1,
+        empleadoIds.get('disenador')!,
+        '2026-12-12T16:00:00.000Z',
+      ).changes;
+
+      const c2Res = insertEtapa.run(
+        cmd5Id,
+        roleIds.get('fabricador')!,
+        'Fabricación',
+        2,
+        'completada',
+        '2026-12-13T09:00:00.000Z',
+        '2026-12-13T17:00:00.000Z',
+      );
+      const c2Id = Number(c2Res.lastInsertRowid);
+      totalChanges += c2Res.changes;
+      totalChanges += insertChecklist.run(
+        c2Id,
+        'Ranurar base de acrílico y preparar perforaciones',
+        1,
+        empleadoIds.get('fabricador')!,
+        '2026-12-13T13:00:00.000Z',
+      ).changes;
+      totalChanges += insertChecklist.run(
+        c2Id,
+        'Soldar circuitos Neón Flex 12V y prueba de polaridad',
+        1,
+        empleadoIds.get('fabricador')!,
+        '2026-12-13T17:00:00.000Z',
+      ).changes;
+
+      const c3Res = insertEtapa.run(
+        cmd5Id,
+        roleIds.get('armador')!,
+        'Armado',
+        3,
+        'completada',
+        '2026-12-14T09:00:00.000Z',
+        '2026-12-14T15:00:00.000Z',
+      );
+      const c3Id = Number(c3Res.lastInsertRowid);
+      totalChanges += c3Res.changes;
+      totalChanges += insertChecklist.run(
+        c3Id,
+        'Ensamblar 2 estructuras Roll-up con lonas tensadas',
+        1,
+        empleadoIds.get('armador')!,
+        '2026-12-14T12:00:00.000Z',
+      ).changes;
+      totalChanges += insertChecklist.run(
+        c3Id,
+        'Prueba continua de encendido Neón Flex 12V',
+        1,
+        empleadoIds.get('armador')!,
+        '2026-12-14T15:00:00.000Z',
+      ).changes;
+
+      const c4Res = insertEtapa.run(
+        cmd5Id,
+        roleIds.get('instalador')!,
+        'Instalación',
+        4,
+        'completada',
+        '2026-12-15T09:00:00.000Z',
+        '2026-12-15T12:30:00.000Z',
+      );
+      const c4Id = Number(c4Res.lastInsertRowid);
+      totalChanges += c4Res.changes;
+      totalChanges += insertChecklist.run(
+        c4Id,
+        'Fijar letrero en recepción con separadores cromados',
+        1,
+        empleadoIds.get('instalador')!,
+        '2026-12-15T11:15:00.000Z',
+      ).changes;
+      totalChanges += insertChecklist.run(
+        c4Id,
+        'Ubicar pendones y validar conformidad con recepción',
+        1,
+        empleadoIds.get('instalador')!,
+        '2026-12-15T12:30:00.000Z',
+      ).changes;
+
+      for (const m of mats5) {
+        const info = materialInfo.get(m.nombre)!;
+        totalChanges += insertComandaMaterial.run(cmd5Id, info.id, m.cantidad, info.costo).changes;
+      }
+
+      totalChanges += insertAdjunto.run(
+        cmd5Id,
+        'Artes_Neon_y_Rollup_Sonrisa.pdf',
+        'https://drive.google.com/file/d/demo-cmd-0005-diseno/view',
+        'diseno',
+        empleadoIds.get('disenador')!,
         NOW,
       ).changes;
     }

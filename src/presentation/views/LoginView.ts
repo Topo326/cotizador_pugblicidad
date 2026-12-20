@@ -18,6 +18,7 @@ export class LoginView {
   private readonly container: HTMLElement;
   private lastUserInput = '';
   private lastPassVisible = false;
+  private lastCodeVisible = false;
 
   constructor(container: HTMLElement) {
     this.container = container;
@@ -39,6 +40,14 @@ export class LoginView {
     if (btn) btn.textContent = this.lastPassVisible ? 'Ocultar' : 'Mostrar';
   }
 
+  toggleCodeVisibility(): void {
+    this.lastCodeVisible = !this.lastCodeVisible;
+    const inp = document.getElementById('staff-access-code') as HTMLInputElement | null;
+    const btn = document.getElementById('btn-toggle-staff-code');
+    if (inp) inp.type = this.lastCodeVisible ? 'text' : 'password';
+    if (btn) btn.textContent = this.lastCodeVisible ? 'Ocultar' : 'Mostrar';
+  }
+
   render(state: OperationsState): void {
     let statusBanner = '';
     if (!state.serviceAvailable) {
@@ -51,6 +60,57 @@ export class LoginView {
       </div>`;
     }
 
+    // Paso 1: pantalla de código estándar para todos los trabajadores
+    if (!state.staffGateUnlocked) {
+      const gateErrorHtml = state.staffGateError
+        ? `<div class="alert alert-danger" role="alert">${escapeHtml(state.staffGateError)}</div>`
+        : '';
+
+      this.container.innerHTML = `
+        <div class="login-shell">
+          <div class="card card-accent login-card">
+            <div>
+              <span class="card-title">Trabajadores</span>
+              <h2 class="tv-title">Código de acceso</h2>
+            </div>
+            <p class="muted small">
+              Ingresa el código interno del equipo para continuar al inicio de sesión.
+            </p>
+            ${statusBanner}
+            ${gateErrorHtml}
+            <form id="staff-code-form" class="form-stack" novalidate>
+              <div>
+                <div class="row between">
+                  <label class="lbl" for="staff-access-code">Código de trabajadores</label>
+                  <button type="button" id="btn-toggle-staff-code" class="link-muted" data-action="toggle-staff-code">
+                    ${this.lastCodeVisible ? 'Ocultar' : 'Mostrar'}
+                  </button>
+                </div>
+                <input
+                  type="${this.lastCodeVisible ? 'text' : 'password'}"
+                  id="staff-access-code"
+                  name="code"
+                  class="inp inp-lg"
+                  placeholder="Ingresa el código del equipo"
+                  autocomplete="off"
+                  required
+                />
+              </div>
+              <button type="submit" class="btn btn-primary btn-lg full" ${state.staffGateLoading || !state.serviceAvailable ? 'disabled' : ''}>
+                ${state.staffGateLoading ? 'Verificando…' : 'Continuar'}
+              </button>
+            </form>
+
+            <div class="row between top-gap">
+              <button type="button" class="link-muted" data-action="nav-page" data-arg="landing">Volver al inicio</button>
+            </div>
+          </div>
+        </div>
+      `;
+      return;
+    }
+
+    // Paso 2: inicio de sesión con usuario y contraseña
     const errorHtml = state.authError
       ? `<div class="alert alert-danger" role="alert">${escapeHtml(state.authError)}</div>`
       : '';
@@ -139,7 +199,7 @@ export class LoginView {
 
           <div class="row between top-gap">
             <button type="button" class="link-muted" data-action="nav-page" data-arg="landing">Volver al inicio</button>
-            <button type="button" class="link-accent" data-action="nav-page" data-arg="consulta">Consultar mi pedido</button>
+            <button type="button" class="link-muted" data-action="lock-staff-gate">Cambiar código</button>
           </div>
         </div>
         ${demoHelperHtml}

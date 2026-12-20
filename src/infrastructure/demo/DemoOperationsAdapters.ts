@@ -39,8 +39,9 @@ import type {
 } from '../../domain/model/operations';
 import { ApiError } from '../http/ApiClient';
 
-const DEMO_STORAGE_KEY = 'pugblicidad_demo_ops_db_v3';
-const DEMO_TOKEN_KEY = 'pugblicidad_demo_ops_token_v3';
+const DEMO_STORAGE_KEY = 'pugblicidad_demo_ops_db_v4';
+const DEMO_TOKEN_KEY = 'pugblicidad_demo_ops_token_v4';
+const DEMO_STAFF_CODE = 'PUG-TALLER-2026';
 const SEED_NOW = '2026-12-20T15:00:00.000Z';
 
 interface StoredEmpleado {
@@ -343,11 +344,17 @@ function createDemoSeedState(): DemoDatabaseState {
   const clientes: StoredCliente[] = [
     { id: 1, nombre: 'Yeidibeth Esperanza', documento: '28.110.147', telefono: '+58 412 555 0147', email: 'yeidibeth@ejemplo.com', createdAt: SEED_NOW },
     { id: 2, nombre: 'Café Central C.A.', documento: 'J-40123456-0', telefono: '+58 414 555 0199', email: 'gerencia@cafecentral.com', createdAt: SEED_NOW },
+    { id: 3, nombre: 'Darwin Villasmil', documento: '13.000.938', telefono: '+58 412 555 0938', email: 'darwin.villasmil@ejemplo.com', createdAt: SEED_NOW },
+    { id: 4, nombre: 'Boutique Nova S.A.', documento: 'J-50234891-2', telefono: '+58 414 555 0891', email: 'compras@boutiquenova.com', createdAt: SEED_NOW },
+    { id: 5, nombre: 'Clínica Dental Sonrisa', documento: 'J-41987654-1', telefono: '+58 412 555 0654', email: 'contacto@clinicasonrisa.com', createdAt: SEED_NOW },
   ];
 
   const proyectos: StoredProyecto[] = [
     { id: 1, clienteId: 1, nombre: 'Cuadros Decorativos en MDF', descripcion: 'Producción de cuadros fotográficos en MDF cortados en láser con laminado mate en vinilo.', createdAt: SEED_NOW },
     { id: 2, clienteId: 2, nombre: 'Fachada ACM + Corpóreos 3D', descripcion: 'Revestimiento exterior en Alucobond azul con letras corpóreas iluminadas, marquesina y reflectores.', createdAt: SEED_NOW },
+    { id: 3, clienteId: 3, nombre: 'Cuadros Fotográficos en Acrílico', descripcion: 'Cuadros fotográficos en acrílico cristal con vinilo HD, corte láser de precisión y armado.', createdAt: SEED_NOW },
+    { id: 4, clienteId: 4, nombre: 'Campaña Inauguración Nova', descripcion: 'Material promocional de lanzamiento: impresión DTF textil, lonas banner y stickers troquelados.', createdAt: SEED_NOW },
+    { id: 5, clienteId: 5, nombre: 'Señalización Recepción Sonrisa', descripcion: 'Letrero luminoso Neón Flex para recepción y pendones informativos para sala de espera.', createdAt: SEED_NOW },
   ];
 
   const cmd1Costo = roundUsd(2 * 22.0 + 1.5 * 12.0); // 62.00
@@ -359,6 +366,9 @@ function createDemoSeedState(): DemoDatabaseState {
       roundUsd(2 * 36.0) +
       roundUsd(4 * 18.0),
   );
+  const cmd3Costo = roundUsd(1.5 * 58.0 + 1.5 * 12.0); // 105.00
+  const cmd4Costo = roundUsd(6 * 11.0 + 4.5 * 9.5 + 2 * 12.0); // 132.75
+  const cmd5Costo = roundUsd(8 * 18.0 + 0.7 * 58.0 + 1 * 36.0 + 3.2 * 9.5); // 251.00
 
   const comandas: StoredComanda[] = [
     {
@@ -387,17 +397,63 @@ function createDemoSeedState(): DemoDatabaseState {
       createdAt: '2026-12-17T10:00:00.000Z',
       updatedAt: SEED_NOW,
     },
+    {
+      id: 3,
+      codigoComanda: 'PUG-5D8V3K',
+      proyectoId: 3,
+      clienteId: 3,
+      estadoGeneral: 'en_proceso',
+      notasInternas: 'Retirar film protector del acrílico justo antes del montaje final para evitar rayas.',
+      especificacion3dJson: null,
+      margenPct: 45,
+      precioVentaUsd: roundUsd(cmd3Costo * 1.45),
+      createdAt: '2026-12-19T10:30:00.000Z',
+      updatedAt: SEED_NOW,
+    },
+    {
+      id: 4,
+      codigoComanda: 'PUG-3M6T9H',
+      proyectoId: 4,
+      clienteId: 4,
+      estadoGeneral: 'en_proceso',
+      notasInternas: 'Cliente necesita las franelas DTF listas primero para evento del viernes.',
+      especificacion3dJson: null,
+      margenPct: 45,
+      precioVentaUsd: roundUsd(cmd4Costo * 1.45),
+      createdAt: '2026-12-18T09:00:00.000Z',
+      updatedAt: SEED_NOW,
+    },
+    {
+      id: 5,
+      codigoComanda: 'PUG-8W2C4P',
+      proyectoId: 5,
+      clienteId: 5,
+      estadoGeneral: 'completada',
+      notasInternas: 'Orden finalizada y probada en banco 24 h. Pendiente coordinar retiro o entrega.',
+      especificacion3dJson: null,
+      margenPct: 45,
+      precioVentaUsd: roundUsd(cmd5Costo * 1.45),
+      createdAt: '2026-12-12T10:00:00.000Z',
+      updatedAt: SEED_NOW,
+    },
   ];
 
   const comandaItems: StoredComandaItem[] = [
     { id: 1, comandaId: 1, producto: 'Cuadro de fotografía en MDF', medida: '30x30 cm', cantidad: 2, especificaciones: 'Corte láser + laminado mate en vinilo' },
     { id: 2, comandaId: 1, producto: 'Cuadro de fotografía en MDF', medida: '50x60 cm', cantidad: 1, especificaciones: 'Marco biselado con gancho trasero' },
     { id: 3, comandaId: 2, producto: 'Fachada Alucobond + Corpóreos 3D', medida: '400x120 cm (faja 7 cm)', cantidad: 1, especificaciones: 'Alero 45 cm, LED cálido frontal + halo, 4 reflectores 30W' },
+    { id: 4, comandaId: 3, producto: 'Cuadro de fotografía en acrílico', medida: '30x30 cm', cantidad: 2, especificaciones: 'Acrílico cristal con corte láser e impresión en vinilo HD' },
+    { id: 5, comandaId: 3, producto: 'Cuadro de fotografía en acrílico', medida: '50x60 cm', cantidad: 1, especificaciones: 'Acabado brillante con separadores listos para colgar' },
+    { id: 6, comandaId: 4, producto: 'Impresión DTF Textil', medida: '6 metros lineales', cantidad: 1, especificaciones: 'Listo para planchar en franelas negras de uniforme' },
+    { id: 7, comandaId: 4, producto: 'Banner exterior en lona 13oz', medida: '150x300 cm', cantidad: 1, especificaciones: 'Dobladillo perimetral y ojales metálicos cada 50 cm' },
+    { id: 8, comandaId: 4, producto: 'Stickers troquelados circulares', medida: '5x5 cm', cantidad: 200, especificaciones: 'Vinilo adhesivo laminado brillante para empaques' },
+    { id: 9, comandaId: 5, producto: 'Letrero Neón Flex "SONRISA"', medida: '140x50 cm', cantidad: 1, especificaciones: 'Base acrílico transparente con separadores cromados' },
+    { id: 10, comandaId: 5, producto: 'Pendón Roll-up', medida: '80x200 cm', cantidad: 2, especificaciones: 'Estructura aluminio con lona mate y bolso de transporte' },
   ];
 
   const comandaEtapas: StoredComandaEtapa[] = [
     { id: 1, comandaId: 1, rolId: 3, nombreEtapa: 'Diseño', orden: 1, estado: 'completada', iniciadaAt: '2026-12-18T15:00:00.000Z', completadaAt: '2026-12-18T17:30:00.000Z' },
-    { id: 2, comandaId: 1, rolId: 4, nombreEtapa: 'Plotter', orden: 2, estado: 'en_proceso', iniciadaAt: '2026-12-19T09:30:00.000Z', completadaAt: null },
+    { id: 2, comandaId: 1, rolId: 4, nombreEtapa: 'Plotter impresión', orden: 2, estado: 'en_proceso', iniciadaAt: '2026-12-19T09:30:00.000Z', completadaAt: null },
     { id: 3, comandaId: 1, rolId: 5, nombreEtapa: 'Corte láser', orden: 3, estado: 'pendiente', iniciadaAt: null, completadaAt: null },
     { id: 4, comandaId: 1, rolId: 8, nombreEtapa: 'Armado', orden: 4, estado: 'pendiente', iniciadaAt: null, completadaAt: null },
 
@@ -405,6 +461,21 @@ function createDemoSeedState(): DemoDatabaseState {
     { id: 6, comandaId: 2, rolId: 7, nombreEtapa: 'Fabricación', orden: 2, estado: 'en_proceso', iniciadaAt: '2026-12-19T08:30:00.000Z', completadaAt: null },
     { id: 7, comandaId: 2, rolId: 8, nombreEtapa: 'Armado', orden: 3, estado: 'pendiente', iniciadaAt: null, completadaAt: null },
     { id: 8, comandaId: 2, rolId: 10, nombreEtapa: 'Instalación', orden: 4, estado: 'pendiente', iniciadaAt: null, completadaAt: null },
+
+    { id: 9, comandaId: 3, rolId: 3, nombreEtapa: 'Diseño', orden: 1, estado: 'completada', iniciadaAt: '2026-12-19T11:00:00.000Z', completadaAt: '2026-12-19T13:15:00.000Z' },
+    { id: 10, comandaId: 3, rolId: 4, nombreEtapa: 'Plotter impresión', orden: 2, estado: 'pendiente', iniciadaAt: null, completadaAt: null },
+    { id: 11, comandaId: 3, rolId: 5, nombreEtapa: 'Corte láser', orden: 3, estado: 'pendiente', iniciadaAt: null, completadaAt: null },
+    { id: 12, comandaId: 3, rolId: 8, nombreEtapa: 'Armado', orden: 4, estado: 'pendiente', iniciadaAt: null, completadaAt: null },
+
+    { id: 13, comandaId: 4, rolId: 3, nombreEtapa: 'Diseño', orden: 1, estado: 'completada', iniciadaAt: '2026-12-18T10:00:00.000Z', completadaAt: '2026-12-18T13:00:00.000Z' },
+    { id: 14, comandaId: 4, rolId: 6, nombreEtapa: 'Impresión DTF', orden: 2, estado: 'en_proceso', iniciadaAt: '2026-12-19T09:00:00.000Z', completadaAt: null },
+    { id: 15, comandaId: 4, rolId: 4, nombreEtapa: 'Plotter impresión', orden: 3, estado: 'pendiente', iniciadaAt: null, completadaAt: null },
+    { id: 16, comandaId: 4, rolId: 9, nombreEtapa: 'Acabado y embalaje', orden: 4, estado: 'pendiente', iniciadaAt: null, completadaAt: null },
+
+    { id: 17, comandaId: 5, rolId: 3, nombreEtapa: 'Diseño', orden: 1, estado: 'completada', iniciadaAt: '2026-12-12T11:00:00.000Z', completadaAt: '2026-12-12T16:00:00.000Z' },
+    { id: 18, comandaId: 5, rolId: 7, nombreEtapa: 'Fabricación', orden: 2, estado: 'completada', iniciadaAt: '2026-12-13T09:00:00.000Z', completadaAt: '2026-12-13T17:00:00.000Z' },
+    { id: 19, comandaId: 5, rolId: 8, nombreEtapa: 'Armado', orden: 3, estado: 'completada', iniciadaAt: '2026-12-14T09:00:00.000Z', completadaAt: '2026-12-14T15:00:00.000Z' },
+    { id: 20, comandaId: 5, rolId: 10, nombreEtapa: 'Instalación', orden: 4, estado: 'completada', iniciadaAt: '2026-12-15T09:00:00.000Z', completadaAt: '2026-12-15T12:30:00.000Z' },
   ];
 
   const comandaChecklist: StoredComandaChecklist[] = [
@@ -425,6 +496,33 @@ function createDemoSeedState(): DemoDatabaseState {
     { id: 14, etapaId: 7, descripcion: 'Prueba de encendido nocturno', completado: false, completadoPor: null, completadoAt: null },
     { id: 15, etapaId: 8, descripcion: 'Fijación con escuadras y nivelación en sitio', completado: false, completadoPor: null, completadoAt: null },
     { id: 16, etapaId: 8, descripcion: 'Entrega y fotos finales', completado: false, completadoPor: null, completadoAt: null },
+
+    { id: 17, etapaId: 9, descripcion: 'Ajuste de color y encuadre de fotografías para acrílico', completado: true, completadoPor: 3, completadoAt: '2026-12-19T12:30:00.000Z' },
+    { id: 18, etapaId: 9, descripcion: 'Exportar vectores de corte láser 30x30 y 50x60', completado: true, completadoPor: 3, completadoAt: '2026-12-19T13:15:00.000Z' },
+    { id: 19, etapaId: 10, descripcion: 'Imprimir vinilos fotográficos HD para 2× 30x30 y 1× 50x60', completado: false, completadoPor: null, completadoAt: null },
+    { id: 20, etapaId: 10, descripcion: 'Laminar y revisar ausencia de defectos de tinta', completado: false, completadoPor: null, completadoAt: null },
+    { id: 21, etapaId: 11, descripcion: 'Cortar 2 placas de acrílico 30x30 y 1 placa 50x60', completado: false, completadoPor: null, completadoAt: null },
+    { id: 22, etapaId: 11, descripcion: 'Pulir cantos y perforar fijaciones', completado: false, completadoPor: null, completadoAt: null },
+    { id: 23, etapaId: 12, descripcion: 'Montar vinilo sobre acrílico sin burbujas', completado: false, completadoPor: null, completadoAt: null },
+    { id: 24, etapaId: 12, descripcion: 'Control final, protección de caras y embalaje', completado: false, completadoPor: null, completadoAt: null },
+
+    { id: 25, etapaId: 13, descripcion: 'Montar mesa de impresión DTF de 6 metros', completado: true, completadoPor: 3, completadoAt: '2026-12-18T11:30:00.000Z' },
+    { id: 26, etapaId: 13, descripcion: 'Aprobar arte final de banner y troquel de stickers', completado: true, completadoPor: 3, completadoAt: '2026-12-18T13:00:00.000Z' },
+    { id: 27, etapaId: 14, descripcion: 'Imprimir rollo DTF de 6 m con cama blanca', completado: true, completadoPor: 6, completadoAt: '2026-12-19T11:20:00.000Z' },
+    { id: 28, etapaId: 14, descripcion: 'Aplicar polvo poliamida y curar en horno', completado: false, completadoPor: null, completadoAt: null },
+    { id: 29, etapaId: 15, descripcion: 'Imprimir banner 150x300 cm en lona 13oz', completado: false, completadoPor: null, completadoAt: null },
+    { id: 30, etapaId: 15, descripcion: 'Imprimir y troquelar 200 stickers circulares', completado: false, completadoPor: null, completadoAt: null },
+    { id: 31, etapaId: 16, descripcion: 'Colocar ojales metálicos al banner y depilar stickers', completado: false, completadoPor: null, completadoAt: null },
+    { id: 32, etapaId: 16, descripcion: 'Empacar rollo DTF, banner y stickers por separado', completado: false, completadoPor: null, completadoAt: null },
+
+    { id: 33, etapaId: 17, descripcion: 'Trazar recorrido de manguera Neón Flex', completado: true, completadoPor: 3, completadoAt: '2026-12-12T14:00:00.000Z' },
+    { id: 34, etapaId: 17, descripcion: 'Preparar artes 80x200 cm para 2 pendones Roll-up', completado: true, completadoPor: 3, completadoAt: '2026-12-12T16:00:00.000Z' },
+    { id: 35, etapaId: 18, descripcion: 'Ranurar base de acrílico y preparar perforaciones', completado: true, completadoPor: 7, completadoAt: '2026-12-13T13:00:00.000Z' },
+    { id: 36, etapaId: 18, descripcion: 'Soldar circuitos Neón Flex 12V y prueba de polaridad', completado: true, completadoPor: 7, completadoAt: '2026-12-13T17:00:00.000Z' },
+    { id: 37, etapaId: 19, descripcion: 'Ensamblar 2 estructuras Roll-up con lonas tensadas', completado: true, completadoPor: 8, completadoAt: '2026-12-14T12:00:00.000Z' },
+    { id: 38, etapaId: 19, descripcion: 'Prueba continua de encendido Neón Flex 12V', completado: true, completadoPor: 8, completadoAt: '2026-12-14T15:00:00.000Z' },
+    { id: 39, etapaId: 20, descripcion: 'Fijar letrero en recepción con separadores cromados', completado: true, completadoPor: 10, completadoAt: '2026-12-15T11:15:00.000Z' },
+    { id: 40, etapaId: 20, descripcion: 'Ubicar pendones y validar conformidad con recepción', completado: true, completadoPor: 10, completadoAt: '2026-12-15T12:30:00.000Z' },
   ];
 
   const comandaMateriales: StoredComandaMaterial[] = [
@@ -437,6 +535,18 @@ function createDemoSeedState(): DemoDatabaseState {
     { id: 6, comandaId: 2, materialId: 10, cantidad: 182, costoUnitarioSnapshot: 0.65 },
     { id: 7, comandaId: 2, materialId: 11, cantidad: 2, costoUnitarioSnapshot: 36.0 },
     { id: 8, comandaId: 2, materialId: 12, cantidad: 4, costoUnitarioSnapshot: 18.0 },
+
+    { id: 9, comandaId: 3, materialId: 2, cantidad: 1.5, costoUnitarioSnapshot: 58.0 },
+    { id: 10, comandaId: 3, materialId: 3, cantidad: 1.5, costoUnitarioSnapshot: 12.0 },
+
+    { id: 11, comandaId: 4, materialId: 14, cantidad: 6, costoUnitarioSnapshot: 11.0 },
+    { id: 12, comandaId: 4, materialId: 13, cantidad: 4.5, costoUnitarioSnapshot: 9.5 },
+    { id: 13, comandaId: 4, materialId: 3, cantidad: 2, costoUnitarioSnapshot: 12.0 },
+
+    { id: 14, comandaId: 5, materialId: 9, cantidad: 8, costoUnitarioSnapshot: 18.0 },
+    { id: 15, comandaId: 5, materialId: 2, cantidad: 0.7, costoUnitarioSnapshot: 58.0 },
+    { id: 16, comandaId: 5, materialId: 11, cantidad: 1, costoUnitarioSnapshot: 36.0 },
+    { id: 17, comandaId: 5, materialId: 13, cantidad: 3.2, costoUnitarioSnapshot: 9.5 },
   ];
 
   const adjuntos: StoredAdjunto[] = [
@@ -447,6 +557,13 @@ function createDemoSeedState(): DemoDatabaseState {
     { id: 4, comandaId: 2, nombreArchivo: 'Plano_Fachada_Cafe_Central.pdf', urlExterna: 'https://drive.google.com/file/d/demo-cmd-0002-plano/view', tipo: 'diseno', subidoPor: 3, createdAt: SEED_NOW },
     { id: 5, comandaId: 2, nombreArchivo: 'Foto_Fachada_Actual.jpg', urlExterna: 'https://drive.google.com/file/d/demo-cmd-0002-foto/view', tipo: 'referencia', subidoPor: 2, createdAt: SEED_NOW },
     { id: 6, comandaId: 2, nombreArchivo: 'Comprobante_Anticipo_Cafe.pdf', urlExterna: 'https://drive.google.com/file/d/demo-cmd-0002-pago/view', tipo: 'comprobante', subidoPor: 2, createdAt: SEED_NOW },
+
+    { id: 7, comandaId: 3, nombreArchivo: 'Artes_Cuadros_Acrilico_Darwin.pdf', urlExterna: 'https://drive.google.com/drive/folders/demo-cmd-0003-diseno', tipo: 'diseno', subidoPor: 3, createdAt: SEED_NOW },
+    { id: 8, comandaId: 3, nombreArchivo: 'Referencias_Fotos_Darwin.jpg', urlExterna: 'https://drive.google.com/file/d/demo-cmd-0003-ref/view', tipo: 'referencia', subidoPor: 2, createdAt: SEED_NOW },
+    { id: 9, comandaId: 3, nombreArchivo: 'Comprobante_Anticipo_Darwin.pdf', urlExterna: 'https://drive.google.com/file/d/demo-cmd-0003-pago/view', tipo: 'comprobante', subidoPor: 2, createdAt: SEED_NOW },
+
+    { id: 10, comandaId: 4, nombreArchivo: 'Mesa_DTF_y_Banner_Nova.pdf', urlExterna: 'https://drive.google.com/drive/folders/demo-cmd-0004-diseno', tipo: 'diseno', subidoPor: 3, createdAt: SEED_NOW },
+    { id: 11, comandaId: 5, nombreArchivo: 'Artes_Neon_y_Rollup_Sonrisa.pdf', urlExterna: 'https://drive.google.com/file/d/demo-cmd-0005-diseno/view', tipo: 'diseno', subidoPor: 3, createdAt: SEED_NOW },
   ];
 
   return {
@@ -466,15 +583,15 @@ function createDemoSeedState(): DemoDatabaseState {
       roles: 10,
       empleados: 10,
       sesiones: 0,
-      clientes: 2,
-      proyectos: 2,
-      comandas: 2,
-      comandaItems: 3,
-      comandaEtapas: 8,
-      comandaChecklist: 16,
+      clientes: 5,
+      proyectos: 5,
+      comandas: 5,
+      comandaItems: 10,
+      comandaEtapas: 20,
+      comandaChecklist: 40,
       materiales: 14,
-      comandaMateriales: 8,
-      adjuntos: 6,
+      comandaMateriales: 17,
+      adjuntos: 11,
     },
   };
 }
@@ -756,6 +873,12 @@ export function createDemoOperationsAdapters(): DemoOperationsAdaptersBundle {
   };
 
   const auth: AuthPort = {
+    async verifyStaffAccessCode(code: string): Promise<void> {
+      if (code.trim().toUpperCase() !== DEMO_STAFF_CODE) {
+        throw new ApiError(401, 'Código de acceso incorrecto.', 'UNAUTHORIZED');
+      }
+    },
+
     async login(usuario: string, password: string): Promise<LoginResult> {
       const state = store.read();
       const emp = state.empleados.find(

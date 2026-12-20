@@ -53,7 +53,7 @@ describe('AppSec Security Suite — Agencia Pugblicidad', () => {
     const countRow = db
       .prepare<{ count: number }>('SELECT COUNT(*) AS count FROM comandas')
       .get();
-    expect(countRow?.count).toBe(2);
+    expect(countRow?.count).toBe(5);
 
     const validPub = await app.inject({
       method: 'GET',
@@ -340,5 +340,44 @@ describe('AppSec Security Suite — Agencia Pugblicidad', () => {
     expect(waRes.statusCode).toBe(302);
     expect(waRes.headers['cache-control']).toBe('no-store');
     expect(String(waRes.headers.location)).toMatch(/^https:\/\/wa\.me\/\d+\?text=/);
+  });
+
+  it('7. Gate de acceso de trabajadores: código válido, inválido, SQLi y rate limit 429', async () => {
+    const ip = '198.51.100.77';
+
+    // Código válido -> 200 + cookie HttpOnly SameSite=Strict
+    const okRes = await app.inject({
+      method: 'POST',
+      url: '/api/auth/verify-access-code',
+      remoteAddress: ip,
+      payload: { code: 'PUG-TALLER-2026' },
+    });
+    expect(okRes.statusCode).toBe(200);
+    expect(okRes.json<{ ok: boolean }>().ok).toBe(true);
+    const gateCookie = String(okRes.headers['set-cookie']);
+    expect(gateCookie).toContain('pug_staff_gate=1');
+    expect(gateCookie).toContain('HttpOnly');
+    expect(gateCookie).toContain('SameSite=Strict');
+
+    // SQLi / código inválido -> 401/400 y consume cuota de rate limit (5 intentos)
+    for (let i = 0; i < 5; i += 1) {
+      const badRes = await app.inject({
+        method: 'POST',
+        url: '/api/auth/verify-access-code',
+        remoteAddress: ip,
+        payload: { code: i === 0 ? "' OR '1'='1" : `INCORRECTO-${i}` },
+      });
+      expect([400, 401]).toContain(badRes.statusCode);
+    }
+
+    // 6.º intento -> 429 con Retry-After
+    const blocked = await app.inject({
+      method: 'POST',
+      url: '/api/auth/verify-access-code',
+      remoteAddress: ip,
+      payload: { code: 'PUG-TALLER-2026' },
+    });
+    expect(blocked.statusCode).toBe(429);
+    expect(blocked.headers['retry-after']).toBeTruthy();
   });
 });

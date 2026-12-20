@@ -17,6 +17,7 @@ import type {
   ToggleChecklistItem,
   UpdateComandaEstado,
   UpdateEmpleado,
+  VerifyStaffAccessCode,
 } from '../../application/use-cases/operations';
 import type { OperationsBackendMode } from '../../application/ports/operations';
 import type {
@@ -69,11 +70,34 @@ export interface PendingSignSpecPayload {
   notasInternas: string;
 }
 
+const STAFF_GATE_SESSION_KEY = 'pugblicidad.staff_gate';
+
+function readStaffGateSession(): boolean {
+  try {
+    return typeof sessionStorage !== 'undefined' && sessionStorage.getItem(STAFF_GATE_SESSION_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function writeStaffGateSession(unlocked: boolean): void {
+  try {
+    if (typeof sessionStorage === 'undefined') return;
+    if (unlocked) sessionStorage.setItem(STAFF_GATE_SESSION_KEY, '1');
+    else sessionStorage.removeItem(STAFF_GATE_SESSION_KEY);
+  } catch {
+    // Ignore storage errors
+  }
+}
+
 export interface OperationsState {
   page: PageId;
   backendMode: OperationsBackendMode;
   isDemoMode: boolean;
   serviceAvailable: boolean;
+  staffGateUnlocked: boolean;
+  staffGateLoading: boolean;
+  staffGateError: string | null;
   user: AuthUser | null;
   authLoading: boolean;
   authError: string | null;
@@ -109,6 +133,7 @@ export interface OperationsState {
 }
 
 export interface OperationsUseCases {
+  verifyStaffAccessCode: VerifyStaffAccessCode;
   loginUser: LoginUser;
   logoutUser: LogoutUser;
   restoreSession: RestoreSession;
@@ -183,6 +208,9 @@ export class OperationsStore {
       backendMode,
       isDemoMode: options?.isDemoMode ?? backendMode === 'demo',
       serviceAvailable: options?.serviceAvailable ?? true,
+      staffGateUnlocked: readStaffGateSession(),
+      staffGateLoading: false,
+      staffGateError: null,
       user: null,
       authLoading: false,
       authError: null,
@@ -359,6 +387,8 @@ export class OperationsStore {
       }
       this.commit({
         user,
+        staffGateUnlocked: true,
+        staffGateError: null,
         page: 'operaciones',
         opsSubTab: user.esAdmin ? 'resumen' : 'comandas',
       });
@@ -366,6 +396,38 @@ export class OperationsStore {
     } catch {
       this.commit({ user: null, page: 'landing' });
     }
+  }
+
+  async verifyStaffCode(code: string): Promise<boolean> {
+    if (!code.trim()) {
+      this.commit({ staffGateError: 'Ingresa el código de acceso de trabajadores.' });
+      return false;
+    }
+    this.commit({ staffGateLoading: true, staffGateError: null });
+    try {
+      await this.uc.verifyStaffAccessCode.execute(code);
+      writeStaffGateSession(true);
+      this.commit({
+        staffGateUnlocked: true,
+        staffGateLoading: false,
+        staffGateError: null,
+        authError: null,
+      });
+      return true;
+    } catch (err) {
+      const msg = errorMessageOf(err, 'Código de acceso incorrecto.');
+      this.commit({ staffGateLoading: false, staffGateError: msg });
+      return false;
+    }
+  }
+
+  lockStaffGate(): void {
+    writeStaffGateSession(false);
+    this.commit({
+      staffGateUnlocked: false,
+      staffGateError: null,
+      authError: null,
+    });
   }
 
   async login(usuario: string, password: string): Promise<boolean> {
@@ -401,9 +463,12 @@ export class OperationsStore {
     } catch {
       // Token cleared in use-case finally
     }
+    writeStaffGateSession(false);
     this.commit({
       user: null,
       page: 'landing',
+      staffGateUnlocked: false,
+      staffGateError: null,
       authError: null,
       opsError: null,
       comandas: [],
@@ -430,7 +495,7 @@ export class OperationsStore {
     const codigo = rawCodigo.trim().toUpperCase();
     if (!codigo) {
       this.commit({
-        publicError: 'Escribe el número de comanda (ej. CMD-2026-0001).',
+        publicError: 'Escribe el número de comanda (ej. PUG-9X4K2M).',
         publicComanda: null,
       });
       return;

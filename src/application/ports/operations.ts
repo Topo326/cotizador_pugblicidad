@@ -31,6 +31,7 @@ export interface TokenStorePort {
 }
 
 export interface AuthPort {
+  verifyStaffAccessCode(code: string): Promise<void>;
   login(usuario: string, password: string): Promise<LoginResult>;
   logout(): Promise<void>;
   me(): Promise<AuthUser>;

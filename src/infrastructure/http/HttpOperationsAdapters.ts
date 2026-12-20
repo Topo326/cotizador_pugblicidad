@@ -70,6 +70,14 @@ export class LocalStorageTokenStore implements TokenStorePort {
 export class HttpAuthAdapter implements AuthPort {
   constructor(private readonly api: ApiClient) {}
 
+  async verifyStaffAccessCode(code: string): Promise<void> {
+    await this.api.request<{ ok: boolean }>('/api/auth/verify-access-code', {
+      method: 'POST',
+      body: { code },
+      auth: false,
+    });
+  }
+
   login(usuario: string, password: string): Promise<LoginResult> {
     return this.api.request<LoginResult>('/api/auth/login', {
       method: 'POST',

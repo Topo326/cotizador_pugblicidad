@@ -98,6 +98,7 @@ export class SlidingWindowRateLimiter {
 }
 
 export interface AppRateLimiters {
+  staffGateByIp: SlidingWindowRateLimiter;
   loginByIp: SlidingWindowRateLimiter;
   loginByUser: SlidingWindowRateLimiter;
   publicLookupByIp: SlidingWindowRateLimiter;
@@ -107,15 +108,18 @@ export interface AppRateLimiters {
 export function createAppRateLimiters(): AppRateLimiters {
   const FIFTEEN_MIN_MS = 15 * 60 * 1000;
   const ONE_MIN_MS = 60 * 1000;
+  const staffGateByIp = new SlidingWindowRateLimiter(5, FIFTEEN_MIN_MS);
   const loginByIp = new SlidingWindowRateLimiter(5, FIFTEEN_MIN_MS);
   const loginByUser = new SlidingWindowRateLimiter(5, FIFTEEN_MIN_MS);
   const publicLookupByIp = new SlidingWindowRateLimiter(10, ONE_MIN_MS);
 
   return {
+    staffGateByIp,
     loginByIp,
     loginByUser,
     publicLookupByIp,
     clearAll(): void {
+      staffGateByIp.clear();
       loginByIp.clear();
       loginByUser.clear();
       publicLookupByIp.clear();

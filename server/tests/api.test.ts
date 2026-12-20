@@ -227,7 +227,7 @@ describe('Agencia Pugblicidad API — ERD Oficial 12 tablas + 10 roles', () => {
       expect('costoUnitarioActual' in m).toBe(false);
     }
 
-    // Solo ve comandas con etapas de su rol (PUG-9X4K2M) y NO ve costos/márgenes/precios
+    // Solo ve comandas con etapas de su rol (incluye PUG-9X4K2M y PUG-5D8V3K) y NO ve costos/márgenes/precios
     const list = (
       await app.inject({
         method: 'GET',
@@ -235,19 +235,21 @@ describe('Agencia Pugblicidad API — ERD Oficial 12 tablas + 10 roles', () => {
         headers: bearer(laser.token),
       })
     ).json<ComandaSummary[]>();
-    expect(list).toHaveLength(1);
-    expect(list[0]!.codigoComanda).toBe('PUG-9X4K2M');
-    expect('costoMaterialesUsd' in list[0]!).toBe(false);
-    expect('margenPct' in list[0]!).toBe(false);
-    expect('precioVentaUsd' in list[0]!).toBe(false);
+    expect(list.length).toBeGreaterThanOrEqual(2);
+    expect(list.some((c) => c.codigoComanda === 'PUG-9X4K2M')).toBe(true);
+    expect(list.some((c) => c.codigoComanda === 'PUG-5D8V3K')).toBe(true);
+    const yeidiSummary = list.find((c) => c.codigoComanda === 'PUG-9X4K2M')!;
+    expect('costoMaterialesUsd' in yeidiSummary).toBe(false);
+    expect('margenPct' in yeidiSummary).toBe(false);
+    expect('precioVentaUsd' in yeidiSummary).toBe(false);
     // notasInternas SÍ es visible para taller/admin
-    expect(list[0]!.notasInternas).toBeTruthy();
+    expect(yeidiSummary.notasInternas).toBeTruthy();
 
     // Detalle oculta comprobante y costos en materiales
     const detail = (
       await app.inject({
         method: 'GET',
-        url: `/api/comandas/${list[0]!.id}`,
+        url: `/api/comandas/${yeidiSummary.id}`,
         headers: bearer(laser.token),
       })
     ).json<ComandaDetail>();

@@ -31,6 +31,14 @@ import type {
   TokenStorePort,
 } from '../ports/operations';
 
+export class VerifyStaffAccessCode {
+  constructor(private readonly auth: AuthPort) {}
+
+  execute(code: string): Promise<void> {
+    return this.auth.verifyStaffAccessCode(code.trim());
+  }
+}
+
 export class LoginUser {
   constructor(
     private readonly auth: AuthPort,

@@ -37,6 +37,7 @@ import {
   ToggleChecklistItem,
   UpdateComandaEstado,
   UpdateEmpleado,
+  VerifyStaffAccessCode,
 } from './application/use-cases/operations';
 import {
   CalculateQuote,
@@ -111,6 +112,7 @@ function createOfflineOperationsAdapters(): OperationsBundle {
       setToken: () => undefined,
     },
     auth: {
+      verifyStaffAccessCode: async () => unavailable(),
       login: async () => unavailable(),
       logout: async () => undefined,
       me: async () => unavailable(),
@@ -271,6 +273,7 @@ async function bootstrap(): Promise<void> {
 
   const opsStore = new OperationsStore(
     {
+      verifyStaffAccessCode: new VerifyStaffAccessCode(opsBundle.auth),
       loginUser: new LoginUser(opsBundle.auth, opsBundle.tokenStore),
       logoutUser: new LogoutUser(opsBundle.auth, opsBundle.tokenStore),
       restoreSession: new RestoreSession(opsBundle.auth, opsBundle.tokenStore),
@@ -529,6 +532,12 @@ async function bootstrap(): Promise<void> {
       case 'toggle-pass':
         loginView.togglePasswordVisibility();
         break;
+      case 'toggle-staff-code':
+        loginView.toggleCodeVisibility();
+        break;
+      case 'lock-staff-gate':
+        opsStore.lockStaffGate();
+        break;
       case 'fill-login':
         loginView.setUsername(target.dataset.user ?? '');
         break;
@@ -775,6 +784,12 @@ async function bootstrap(): Promise<void> {
         event.preventDefault();
         const code = (document.getElementById('lookup-code-input') as HTMLInputElement | null)?.value ?? '';
         void opsStore.lookupComanda(code);
+        break;
+      }
+      case 'staff-code-form': {
+        event.preventDefault();
+        const code = (document.getElementById('staff-access-code') as HTMLInputElement | null)?.value ?? '';
+        void opsStore.verifyStaffCode(code);
         break;
       }
       case 'login-form': {
