@@ -12,12 +12,12 @@ const SEED_ACCOUNTS: SeedAccount[] = [
   { label: 'Administrador', role: 'Control total', usuario: 'admin', password: 'Admin123!' },
   { label: 'Atención al cliente', role: 'Crea comandas (sin costos)', usuario: 'atencion', password: 'Taller123!' },
   { label: 'Diseñador', role: 'Artes y SVG', usuario: 'disenador', password: 'Taller123!' },
-  { label: 'Plotter', role: 'Corte vinilo', usuario: 'plotter', password: 'Taller123!' },
+  { label: 'Plotter', role: 'Corte vinilo / impresión', usuario: 'plotter', password: 'Taller123!' },
+  { label: 'Corte Láser', role: 'MDF / acrílico / grabado', usuario: 'corte_laser', password: 'Taller123!' },
   { label: 'DTF', role: 'Impresión textil', usuario: 'dtf', password: 'Taller123!' },
   { label: 'Fabricador', role: 'ACM / Corpóreos / Neón', usuario: 'fabricador', password: 'Taller123!' },
   { label: 'Armador', role: 'Ensamblaje LED', usuario: 'armador', password: 'Taller123!' },
-  { label: 'Auxiliar', role: 'Apoyo de taller', usuario: 'auxiliar', password: 'Taller123!' },
-  { label: 'Auxiliar 2', role: 'Plaza por confirmar', usuario: 'auxiliar2', password: 'Taller123!' },
+  { label: 'Ayudante auxiliar', role: 'Apoyo de taller', usuario: 'auxiliar', password: 'Taller123!' },
   { label: 'Instalador', role: 'Montaje en sitio', usuario: 'instalador', password: 'Taller123!' },
 ];
 
@@ -51,10 +51,10 @@ export class LoginView {
     const modeBanner =
       state.backendMode === 'demo'
         ? `<div class="status-banner is-warn">
-            <b>Modo Demo (localStorage):</b> la API local no respondió, así que puedes probar todos los roles en memoria local.
+            <b>Modo Demo (localStorage):</b> la API local no respondió, así que puedes probar los 10 roles (incluido Corte Láser) en almacenamiento local.
           </div>`
         : `<div class="status-banner is-good">
-            <b>SQLite Live conectado:</b> tus credenciales se validan contra la base de datos real.
+            <b>SQLite Live conectado:</b> tus credenciales se validan contra la tabla <code>empleados</code> y registran sesión en <code>sesiones_empleados</code>.
           </div>`;
 
     const errorHtml = state.authError
@@ -69,7 +69,7 @@ export class LoginView {
               <span class="card-title">Portal interno</span>
               <h2 class="tv-title">Acceso Equipo</h2>
             </div>
-            <span class="pill">RBAC</span>
+            <span class="pill">10 ROLES</span>
           </div>
           <p class="muted small">
             Ingresa con tu usuario del taller o administrador para abrir tu bandeja de trabajo.
@@ -78,13 +78,13 @@ export class LoginView {
           ${errorHtml}
           <form id="login-form" class="form-stack" novalidate>
             <div>
-              <label class="lbl" for="login-usuario">Usuario o correo</label>
+              <label class="lbl" for="login-usuario">Usuario</label>
               <input
                 type="text"
                 id="login-usuario"
                 name="usuario"
                 class="inp inp-lg"
-                placeholder="Ej. admin o fabricador"
+                placeholder="Ej. admin, corte_laser o fabricador"
                 value="${escapeHtml(this.lastUserInput)}"
                 autocomplete="username"
                 required
@@ -120,7 +120,7 @@ export class LoginView {
 
         <details class="card seed-details">
           <summary class="seed-summary">
-            <span>Cuentas semilla de prueba (para validación con el cliente)</span>
+            <span>Cuentas semilla de prueba — 10 roles (incluido Corte Láser)</span>
             <span class="muted tiny">Ver / ocultar</span>
           </summary>
           <p class="muted tiny">

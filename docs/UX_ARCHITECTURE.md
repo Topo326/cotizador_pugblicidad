@@ -64,18 +64,20 @@ La barra superior `.topbar` conserva la estructura `<header class="topbar"> → 
 | **Operativo (Taller)** *(8 roles nombrados + nota 9.ª plaza)* | `Mi Bandeja ([Rol])` · `Modo Taller 3D` · `Cerrar sesión` | Muestra el badge del trabajador/rol activo. `Atención al cliente` habilita además el botón interno `+ Nueva Comanda (sin costos)` dentro de su bandeja. |
 | **Administrador** *(`administrador`)* | `Tablero & Comandas` · `Cotizador 3D` · `Vista Cliente` · `Modo Taller` · `Costos & Materiales` · `Cerrar sesión` | Mantiene los IDs existentes `#tab-btn-cotizador`, `#tab-btn-cliente`, `#tab-btn-taller` y `#tab-btn-costos`. Añade `#tab-btn-operaciones` y `#tab-btn-logout`. |
 
-### Roles de Taller contemplados (esquema SQLite `roles`)
+### Roles contemplados (ERD oficial — 12 tablas y 10 roles)
 
-1. `atencion_cliente` — **Atención al cliente** (`puede_crear_comandas = 1`, `puede_ver_costos = 0`): puede crear comandas operativas y registrar adjuntos/resumen público **sin visualizar costos, márgenes ni precios unitarios**.
-2. `disenador` — **Diseñador** (`orden_flujo`): recepción de artes, vectorización SVG, planos y vistas previas.
-3. `plotter` — **Plotter**: corte de vinilo, rotulación, stickers y preparación de láminas.
-4. `dtf` — **DTF**: impresión textil/DTF, curado y entrega a empaque.
-5. `fabricador` — **Fabricador**: corte ACM/acrílico, fajas 3D, soldadura de bastidor y armado de cajas/neón.
-6. `armador` — **Armador**: ensamblaje eléctrico LED/fuentes, acabados y control de calidad.
-7. `instalador` — **Instalador**: salida a obra, montaje en sitio y registro de entrega.
-8. `ayudante_auxiliar` — **Ayudante / Auxiliar**: soporte transversal de taller, logística, limpieza y empaque.
+1. `administrador` — **Administrador** (`es_admin = 1`): control total de métricas, comandas, cotizador 3D, catálogo de materiales, empleados y sesiones.
+2. `atencion_cliente` — **Atención al cliente** (`puede_crear_comandas = 1`, `puede_ver_costos = 0`): puede crear clientes (con documento), proyectos y comandas operativas **sin visualizar costos, márgenes ni precios unitarios**.
+3. `disenador` — **Diseñador**: recepción de artes, vectorización SVG, planos y vistas previas.
+4. `plotter` — **Plotter**: corte de vinilo, rotulación, stickers y preparación de láminas.
+5. `corte_laser` — **Corte Láser**: corte y grabado de MDF, acrílico y piezas especiales.
+6. `dtf` — **DTF**: impresión textil/DTF, curado y entrega a empaque.
+7. `fabricador` — **Fabricador**: corte ACM/acrílico, fajas 3D, soldadura de bastidor y armado de cajas/neón.
+8. `armador` — **Armador**: ensamblaje eléctrico LED/fuentes, acabados y control de calidad.
+9. `ayudante_auxiliar` — **Ayudante auxiliar**: soporte transversal de taller, logística, limpieza y empaque.
+10. `instalador` — **Instalador**: salida a obra, montaje en sitio y registro de entrega.
 
-> **Nota sobre la 9.ª plaza:** El esquema `server/src/db/schema.sql` define 9 códigos de rol en total: los **8 roles operativos nombrados** arriba más `administrador` (plaza de dirección/gestión total). **Confirmar con negocio antes de Fase 2** si la «9.ª plaza» mencionada en el equipo corresponde al propio `administrador` o a un 9.º trabajador/rol operativo adicional (ej. un segundo ayudante o un rol nuevo en `roles.codigo`). La UI de `OperationsPanelView` no hardcodea el conteo: renderiza dinámicamente las filas que devuelva la API (`/api/roles` o `/api/dashboard`).
+> **Nota sobre la arquitectura de datos:** El esquema oficial de **12 tablas** con `INTEGER PRIMARY KEY AUTOINCREMENT` incluye `roles`, `empleados`, `sesiones_empleados`, `clientes`, `proyectos`, `materiales`, `comandas`, `comanda_items` (productos), `comanda_etapas` (asignadas por `rol_id`), `comanda_checklist` (tareas con `completado_por` y `completado_at`), `comanda_materiales` (con `costo_unitario_snapshot`) y `adjuntos` (`diseno`, `referencia`, `comprobante`).
 
 ---
 
@@ -138,23 +140,18 @@ flowchart LR
 - **Nota de privacidad:** La landing NO muestra precios internos, formularios de costos, listado de clientes ni enlace al cotizador interno.
 
 ### 3.2 Consulta restringida de cliente por código (`ClientLookupView` + `ClientView`)
-- **Entrada:** Campo único de texto con formato guiado (`Ej. CMD-2026-0001`), botón `Consultar estado` y soporte de `Enter`. Normaliza espacios y mayúsculas automáticamente.
+- **Entrada:** Campo único de texto con formato guiado (ej. **`CMD-2026-0001`** de *Yeidibeth Esperanza* — Cuadros MDF, o **`CMD-2026-0002`** de *Café Central C.A.* — Fachada 3D con visor), botón `Consultar estado` y soporte de `Enter`. Normaliza espacios y mayúsculas automáticamente.
 - **Restricciones estrictas:**
   - **Nunca** muestra listado de otras comandas, buscador parcial, sugerencias ni contadores globales de órdenes.
-  - **Nunca** muestra `costo_directo_usd`, `margen_pct`, `precio_venta_usd` (salvo política explícita), `notas_internas`, nombres de trabajadores, `auditoria_comandas` ni adjuntos con `visible_cliente = 0`.
+  - **Nunca** muestra costos, `margenPct`, `precioVentaUsd`, `notasInternas`, empleados (`completadoPor` / `completadoPorNombre`) ni adjuntos de tipo `comprobante`.
   - Si la API no encuentra el código o hay un error, responde un mensaje genérico (`No encontramos una comanda activa con ese código. Verifica los caracteres e inténtalo de nuevo.`) para no facilitar enumeración.
 - **Respuesta válida (solo campos públicos):**
-  - Encabezado con `codigo`, `titulo`, `tipo_trabajo`, `estado` (badge semántico) y `fecha_entrega_estimada`.
-  - Barra de progreso general (`progreso_pct` %) y línea de tiempo/pasos únicamente de `comanda_items` donde `visible_cliente = 1` (solo título, orden y estado: `Pendiente` / `En proceso` / `Completado`).
-  - `resumen_publico` y enlaces a `adjuntos` con `visible_cliente = 1` (ej. arte aprobado o foto de entrega).
+  - Encabezado con `codigoComanda`, `estadoGeneral` (`pendiente`, `en_proceso`, `completada`, `entregada`), `proyectoNombre`, `clienteNombre`, fechas y barra de progreso `%`.
+  - Lista de productos (`comanda_items`: `producto`, `medida`, `cantidad`, `especificaciones`).
+  - Etapas ordenadas (`comanda_etapas`) con estado, fechas y sus tareas públicas (`checklist`: `descripcion`, `completado`, `completadoAt`) **sin** mostrar nombres de empleados.
+  - Adjuntos públicos (`diseno`, `referencia` — nunca `comprobante`).
 - **Integración 3D con `ClientView` (sin reescribir):**
-  - Si `especificacion_3d_json` existe y es válido, se muestra un botón `Ver vista previa 3D` (o tarjeta integrada que activa `#tab-cliente` en modo `readonlyCliente`).
-  - En modo consulta pública:
-    - `AppStore` establece `showClientPrice = false` por defecto.
-    - Se oculta `#btn-client-price` y el bloque `#client-price-box` permanece oculto (sin opción de revelarlo desde la vista pública).
-    - No se renderizan controles internos, botones de edición ni pestañas de admin.
-    - El cliente sí puede rotar el modelo, activar día/noche y cambiar el fondo de pared (`Concreto`, `Oscuro`, `Madera`) para validar visualmente su proyecto.
-    - Se añade un botón flotante discreto `← Volver a mi comanda` para regresar al detalle textual en `ClientLookupView`.
+  - Si `especificacion3dJson` existe y es válido (ej. `CMD-2026-0002`), muestra la tarjeta `Ver Vista Previa 3D` que abre `#tab-cliente` en modo `is-public-readonly` con precio oculto por defecto y botón `← Volver al seguimiento de comanda`.
 
 ### 3.3 Login de trabajadores y administrador (`LoginView`)
 - **Diseño:** Tarjeta centrada `.card.card-accent` (`max-width: 420px`) sobre `--bg`, con logo de la marca, título `Acceso Equipo`, campos `Usuario o correo` y `Contraseña` (con toggle mostrar/ocultar), botón `.btn-primary` `Iniciar sesión` y enlace secundario `← Volver al inicio`.
@@ -192,9 +189,10 @@ Organizado en subpestañas internas (`.seg` / botones `.btn-mini`) dentro de `Op
 3. **Catálogo SQLite de `materiales` (junto a `CostsView`):**
    - En `#tab-costos` (`Costos & Materiales`), se mantiene íntegro `#costs-form` de `CostsView` (configuración local del motor de cotización 3D) y se anexa **debajo o en subvista alternable** (`Parámetros del Cotizador 3D` | `Catálogo de Materiales (DB)`) la tabla editable del catálogo SQLite `materiales` (`codigo`, `nombre`, `categoria`, `unidad`, `costo_unitario_usd`, `activo`) con alta, edición rápida, filtro por categoría y desactivación lógica.
    - Diferencia visual clara: badge `Local (navegador)` en `CostsView` vs badge `Base de datos SQLite` en el catálogo `materiales`.
-4. **Auditoría de cambios (`auditoria_comandas`):**
-   - Subvista cronológica filtrable por comanda, rol actor, trabajador y acción.
-   - Muestra fecha/hora legible, código de comanda, actor + rol, `estado_anterior → estado_nuevo` y `detalle`. Solo lectura para garantizar trazabilidad.
+4. **Control de sesiones (`sesiones_empleados`):**
+   - Subvista cronológica para Administrador mostrando `empleadoNombre`, `usuario`, `rolNombre`, `loginAt`, `logoutAt` y estado (`Activa` / `Cerrada`).
+5. **Equipo & Roles (`empleados`):**
+   - CRUD de empleados asignables a cualquiera de los 10 roles (incluyendo `Corte Láser`).
 
 ---
 

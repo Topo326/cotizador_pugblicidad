@@ -1,11 +1,11 @@
 import type {
-  AttachmentType,
+  AdjuntoTipo,
   ComandaDetail,
-  ComandaPriority,
-  ComandaTipoTrabajo,
+  ComandaEstadoGeneral,
   CreateAdjuntoInput,
-  CreateComandaItemInput,
+  CreateComandaEtapaInput,
   CreateComandaMaterialInput,
+  CreateComandaProductItemInput,
   RoleCode,
 } from '../../domain/model/operations';
 import { escapeHtml, formatUSD } from '../../shared/format';
@@ -13,79 +13,50 @@ import {
   parseSignSpecJson,
   type OperationsState,
   type OperationsSubTab,
-  type QuotePrefillPayload,
+  type PendingSignSpecPayload,
 } from '../state/OperationsStore';
 
-const STATUS_LABELS: Record<string, string> = {
+const ESTADO_LABELS: Record<string, string> = {
   pendiente: 'Pendiente',
-  en_progreso: 'En progreso',
-  lista: 'Lista',
+  en_proceso: 'En proceso',
+  completada: 'Completada',
   entregada: 'Entregada',
-  cancelada: 'Cancelada',
-  completado: 'Completado',
 };
 
-const PRIORITY_LABELS: Record<string, string> = {
-  baja: 'Baja',
-  normal: 'Normal',
-  alta: 'Alta',
-  urgente: 'Urgente',
+const ADJUNTO_TIPO_LABELS: Record<AdjuntoTipo, string> = {
+  diseno: 'Diseño',
+  referencia: 'Referencia',
+  comprobante: 'Comprobante',
 };
 
-const TIPO_OPTIONS: Array<{ value: ComandaTipoTrabajo; label: string }> = [
-  { value: 'fachada', label: 'Fachada ACM' },
-  { value: 'corporeos', label: 'Corpóreos 3D' },
-  { value: 'cajaluz', label: 'Caja de luz' },
-  { value: 'neon', label: 'Neón Flex' },
-  { value: 'banner', label: 'Banner' },
-  { value: 'sticker', label: 'Sticker' },
-  { value: 'pendon', label: 'Pendón' },
-  { value: 'dtf', label: 'DTF Textil' },
-  { value: 'plotter', label: 'Plotter' },
-  { value: 'otro', label: 'Otro' },
-];
+interface DraftProductRow {
+  producto: string;
+  medida: string;
+  cantidad: number;
+  especificaciones: string;
+}
 
-const ADJUNTO_TIPOS: Array<{ value: AttachmentType; label: string }> = [
-  { value: 'arte', label: 'Arte final' },
-  { value: 'plano', label: 'Plano / medidas' },
-  { value: 'foto_sitio', label: 'Foto de sitio' },
-  { value: 'referencia', label: 'Referencia' },
-  { value: 'entrega', label: 'Evidencia de entrega' },
-  { value: 'otro', label: 'Otro' },
-];
-
-interface DraftChecklistRow {
-  titulo: string;
-  descripcion: string;
+interface DraftEtapaRow {
+  nombreEtapa: string;
   rolCodigo: RoleCode;
-  trabajadorAsignadoId: string;
-  visibleCliente: boolean;
+  checklistText: string; // una tarea por línea
 }
 
 interface DraftMaterialRow {
-  materialId: string;
+  materialId: number;
   cantidad: number;
 }
 
 interface DraftAdjuntoRow {
-  nombre: string;
-  url: string;
-  tipo: AttachmentType;
-  visibleCliente: boolean;
+  nombreArchivo: string;
+  urlExterna: string;
+  tipo: AdjuntoTipo;
 }
 
-function statusBadgeClass(status: string): string {
-  if (status === 'completado' || status === 'lista' || status === 'entregada') return 'badge-good';
-  if (status === 'en_progreso') return 'badge-progress';
-  if (status === 'cancelada') return 'badge-danger';
+function estadoBadgeClass(estado: string): string {
+  if (estado === 'completada' || estado === 'entregada') return 'badge-good';
+  if (estado === 'en_proceso') return 'badge-progress';
   return 'badge-muted';
-}
-
-function priorityBadgeClass(prio: string): string {
-  if (prio === 'urgente') return 'badge-danger';
-  if (prio === 'alta') return 'badge-warn';
-  if (prio === 'baja') return 'badge-muted';
-  return 'badge-sky';
 }
 
 function safeHref(url: string): string {
@@ -97,20 +68,8 @@ function safeHref(url: string): string {
   }
 }
 
-function formatDateShort(iso: string | null): string {
-  if (!iso) return 'Sin fecha';
-  try {
-    return new Date(iso).toLocaleDateString('es-ES', {
-      year: 'numeric',
-      month: 'short',
-      day: 'numeric',
-    });
-  } catch {
-    return iso;
-  }
-}
-
-function formatDateTime(iso: string): string {
+function formatDateTime(iso: string | null): string {
+  if (!iso) return '—';
   try {
     return new Date(iso).toLocaleString('es-ES', {
       year: 'numeric',
@@ -124,224 +83,239 @@ function formatDateTime(iso: string): string {
   }
 }
 
+function defaultEtapas(): DraftEtapaRow[] {
+  return [
+    {
+      nombreEtapa: 'Diseño y artes finales',
+      rolCodigo: 'disenador',
+      checklistText: 'Validar medidas y vectores\nAprobar arte con cliente',
+    },
+    {
+      nombreEtapa: 'Corte Láser / Plotter',
+      rolCodigo: 'corte_laser',
+      checklistText: 'Preparar archivo de corte\nEjecutar corte y verificar bordes',
+    },
+    {
+      nombreEtapa: 'Armado y control de calidad',
+      rolCodigo: 'armador',
+      checklistText: 'Ensamblar piezas y acabados\nLimpieza y revisión final',
+    },
+    {
+      nombreEtapa: 'Entrega / Instalación',
+      rolCodigo: 'instalador',
+      checklistText: 'Confirmar despacho / montaje\nEntrega satisfactoria al cliente',
+    },
+  ];
+}
+
 export class OperationsPanelView {
   private readonly container: HTMLElement;
   private readonly materialsContainer: HTMLElement;
 
-  // Draft rows inside the comanda creator form
-  private draftItems: DraftChecklistRow[] = [
-    { titulo: 'Revisión de arte y medidas', descripcion: '', rolCodigo: 'disenador', trabajadorAsignadoId: '', visibleCliente: true },
-    { titulo: 'Fabricación / producción principal', descripcion: '', rolCodigo: 'fabricador', trabajadorAsignadoId: '', visibleCliente: true },
-    { titulo: 'Armado y control de calidad', descripcion: '', rolCodigo: 'armador', trabajadorAsignadoId: '', visibleCliente: true },
-    { titulo: 'Instalación / entrega final', descripcion: '', rolCodigo: 'instalador', trabajadorAsignadoId: '', visibleCliente: true },
+  private draftProducts: DraftProductRow[] = [
+    { producto: '', medida: '', cantidad: 1, especificaciones: '' },
   ];
+  private draftEtapas: DraftEtapaRow[] = defaultEtapas();
   private draftMaterials: DraftMaterialRow[] = [];
   private draftAdjuntos: DraftAdjuntoRow[] = [];
+
   private lastPrefillKey: string | null = null;
-  private formTitulo = '';
-  private formTipo: ComandaTipoTrabajo = 'fachada';
-  private formPrioridad: ComandaPriority = 'normal';
-  private formFechaEntrega = '';
-  private formResumenPublico = '';
+  private formProyectoId = '';
   private formNotasInternas = '';
   private formSpec3dJson = '';
-  private formCostoDirecto = '';
   private formMargenPct = '45';
   private formPrecioVenta = '';
-  private formProyectoId = '';
 
   constructor(container: HTMLElement, materialsContainer: HTMLElement) {
     this.container = container;
     this.materialsContainer = materialsContainer;
   }
 
-  applyQuotePrefill(prefill: QuotePrefillPayload | null): void {
-    if (!prefill) {
+  applyPendingSignSpec(payload: PendingSignSpecPayload | null): void {
+    if (!payload) {
       this.lastPrefillKey = null;
       return;
     }
-    const key = `${prefill.titulo}|${prefill.precioVentaUsd}|${prefill.especificacion3dJson.length}`;
+    const key = `${payload.producto}|${payload.precioVentaUsd}|${payload.especificacion3dJson.length}`;
     if (this.lastPrefillKey === key) return;
     this.lastPrefillKey = key;
 
-    this.formTitulo = prefill.titulo;
-    this.formTipo = prefill.tipoTrabajo;
-    this.formResumenPublico = prefill.resumenPublico;
-    this.formSpec3dJson = prefill.especificacion3dJson;
-    this.formCostoDirecto = prefill.costoDirectoUsd.toFixed(2);
-    this.formMargenPct = String(prefill.margenPct);
-    this.formPrecioVenta = prefill.precioVentaUsd.toFixed(2);
+    this.draftProducts = [
+      {
+        producto: payload.producto,
+        medida: payload.medida,
+        cantidad: payload.cantidad,
+        especificaciones: payload.especificaciones,
+      },
+    ];
+    this.formSpec3dJson = payload.especificacion3dJson;
+    this.formMargenPct = String(payload.margenPct);
+    this.formPrecioVenta = payload.precioVentaUsd.toFixed(2);
+    this.formNotasInternas = payload.notasInternas;
   }
 
   syncCreatorFieldsFromDom(): void {
     const readVal = (id: string): string | null => {
-      const el = document.getElementById(id) as HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement | null;
+      const el = document.getElementById(id) as
+        | HTMLInputElement
+        | HTMLTextAreaElement
+        | HTMLSelectElement
+        | null;
       return el ? el.value : null;
     };
+
     const proyecto = readVal('cmd-proyecto');
     if (proyecto !== null) this.formProyectoId = proyecto;
-    const titulo = readVal('cmd-titulo');
-    if (titulo !== null) this.formTitulo = titulo;
-    const tipo = readVal('cmd-tipo') as ComandaTipoTrabajo | null;
-    if (tipo) this.formTipo = tipo;
-    const prio = readVal('cmd-prioridad') as ComandaPriority | null;
-    if (prio) this.formPrioridad = prio;
-    const fecha = readVal('cmd-fecha');
-    if (fecha !== null) this.formFechaEntrega = fecha;
-    const resumen = readVal('cmd-resumen');
-    if (resumen !== null) this.formResumenPublico = resumen;
     const notas = readVal('cmd-notas');
     if (notas !== null) this.formNotasInternas = notas;
     const spec = readVal('cmd-spec3d');
     if (spec !== null) this.formSpec3dJson = spec;
-    const costo = readVal('cmd-costo');
-    if (costo !== null) this.formCostoDirecto = costo;
     const margen = readVal('cmd-margen');
     if (margen !== null) this.formMargenPct = margen;
     const precio = readVal('cmd-precio');
     if (precio !== null) this.formPrecioVenta = precio;
 
-    // Sync draft items
-    this.draftItems = this.draftItems.map((row, idx) => ({
-      titulo: readVal(`draft-item-title-${idx}`) ?? row.titulo,
-      descripcion: readVal(`draft-item-desc-${idx}`) ?? row.descripcion,
-      rolCodigo: (readVal(`draft-item-role-${idx}`) as RoleCode) ?? row.rolCodigo,
-      trabajadorAsignadoId: readVal(`draft-item-worker-${idx}`) ?? row.trabajadorAsignadoId,
-      visibleCliente:
-        (document.getElementById(`draft-item-vis-${idx}`) as HTMLInputElement | null)?.checked ?? row.visibleCliente,
+    this.draftProducts = this.draftProducts.map((row, idx) => ({
+      producto: readVal(`draft-prod-name-${idx}`) ?? row.producto,
+      medida: readVal(`draft-prod-med-${idx}`) ?? row.medida,
+      cantidad: Math.max(1, Number(readVal(`draft-prod-qty-${idx}`) ?? row.cantidad) || 1),
+      especificaciones: readVal(`draft-prod-spec-${idx}`) ?? row.especificaciones,
     }));
 
-    // Sync draft materials
+    this.draftEtapas = this.draftEtapas.map((row, idx) => ({
+      nombreEtapa: readVal(`draft-etapa-name-${idx}`) ?? row.nombreEtapa,
+      rolCodigo: (readVal(`draft-etapa-role-${idx}`) as RoleCode) ?? row.rolCodigo,
+      checklistText: readVal(`draft-etapa-checks-${idx}`) ?? row.checklistText,
+    }));
+
     this.draftMaterials = this.draftMaterials.map((row, idx) => ({
-      materialId: readVal(`draft-mat-id-${idx}`) ?? row.materialId,
-      cantidad: Number(readVal(`draft-mat-qty-${idx}`) ?? row.cantidad) || 1,
+      materialId: Number(readVal(`draft-mat-id-${idx}`) ?? row.materialId) || row.materialId,
+      cantidad: Math.max(0.1, Number(readVal(`draft-mat-qty-${idx}`) ?? row.cantidad) || 1),
     }));
 
-    // Sync draft adjuntos
     this.draftAdjuntos = this.draftAdjuntos.map((row, idx) => ({
-      nombre: readVal(`draft-adj-name-${idx}`) ?? row.nombre,
-      url: readVal(`draft-adj-url-${idx}`) ?? row.url,
-      tipo: (readVal(`draft-adj-type-${idx}`) as AttachmentType) ?? row.tipo,
-      visibleCliente:
-        (document.getElementById(`draft-adj-vis-${idx}`) as HTMLInputElement | null)?.checked ?? row.visibleCliente,
+      nombreArchivo: readVal(`draft-adj-name-${idx}`) ?? row.nombreArchivo,
+      urlExterna: readVal(`draft-adj-url-${idx}`) ?? row.urlExterna,
+      tipo: ((readVal(`draft-adj-type-${idx}`) as AdjuntoTipo) ?? row.tipo),
     }));
   }
 
-  addDraftItem(): void {
+  addDraftProduct(): void {
     this.syncCreatorFieldsFromDom();
-    this.draftItems.push({ titulo: '', descripcion: '', rolCodigo: 'ayudante_auxiliar', trabajadorAsignadoId: '', visibleCliente: true });
+    this.draftProducts.push({ producto: '', medida: '', cantidad: 1, especificaciones: '' });
   }
 
-  removeDraftItem(index: number): void {
+  removeDraftProduct(idx: number): void {
     this.syncCreatorFieldsFromDom();
-    this.draftItems.splice(index, 1);
+    if (this.draftProducts.length > 1) this.draftProducts.splice(idx, 1);
   }
 
-  addDraftMaterial(defaultMaterialId: string): void {
+  addDraftEtapa(): void {
+    this.syncCreatorFieldsFromDom();
+    this.draftEtapas.push({ nombreEtapa: '', rolCodigo: 'ayudante_auxiliar', checklistText: '' });
+  }
+
+  removeDraftEtapa(idx: number): void {
+    this.syncCreatorFieldsFromDom();
+    this.draftEtapas.splice(idx, 1);
+  }
+
+  addDraftMaterial(defaultMaterialId: number): void {
     this.syncCreatorFieldsFromDom();
     this.draftMaterials.push({ materialId: defaultMaterialId, cantidad: 1 });
   }
 
-  removeDraftMaterial(index: number): void {
+  removeDraftMaterial(idx: number): void {
     this.syncCreatorFieldsFromDom();
-    this.draftMaterials.splice(index, 1);
+    this.draftMaterials.splice(idx, 1);
   }
 
   addDraftAdjunto(): void {
     this.syncCreatorFieldsFromDom();
-    this.draftAdjuntos.push({ nombre: '', url: '', tipo: 'arte', visibleCliente: true });
+    this.draftAdjuntos.push({ nombreArchivo: '', urlExterna: '', tipo: 'diseno' });
   }
 
-  removeDraftAdjunto(index: number): void {
+  removeDraftAdjunto(idx: number): void {
     this.syncCreatorFieldsFromDom();
-    this.draftAdjuntos.splice(index, 1);
+    this.draftAdjuntos.splice(idx, 1);
   }
 
   resetCreatorDraft(): void {
-    this.formTitulo = '';
-    this.formTipo = 'fachada';
-    this.formPrioridad = 'normal';
-    this.formFechaEntrega = '';
-    this.formResumenPublico = '';
+    this.draftProducts = [{ producto: '', medida: '', cantidad: 1, especificaciones: '' }];
+    this.draftEtapas = defaultEtapas();
+    this.draftMaterials = [];
+    this.draftAdjuntos = [];
+    this.formProyectoId = '';
     this.formNotasInternas = '';
     this.formSpec3dJson = '';
-    this.formCostoDirecto = '';
     this.formMargenPct = '45';
     this.formPrecioVenta = '';
     this.lastPrefillKey = null;
-    this.draftMaterials = [];
-    this.draftAdjuntos = [];
-    this.draftItems = [
-      { titulo: 'Revisión de arte y medidas', descripcion: '', rolCodigo: 'disenador', trabajadorAsignadoId: '', visibleCliente: true },
-      { titulo: 'Fabricación / producción principal', descripcion: '', rolCodigo: 'fabricador', trabajadorAsignadoId: '', visibleCliente: true },
-      { titulo: 'Armado y control de calidad', descripcion: '', rolCodigo: 'armador', trabajadorAsignadoId: '', visibleCliente: true },
-      { titulo: 'Instalación / entrega final', descripcion: '', rolCodigo: 'instalador', trabajadorAsignadoId: '', visibleCliente: true },
-    ];
   }
 
   collectCreateComandaPayload(includeFinancials: boolean): {
-    proyectoId: string;
-    titulo: string;
-    tipoTrabajo: ComandaTipoTrabajo;
-    prioridad: ComandaPriority;
-    fechaEntregaEstimada: string | null;
-    resumenPublico: string | null;
+    proyectoId: number;
     notasInternas: string | null;
     especificacion3dJson: string | null;
-    costoDirectoUsd?: number;
     margenPct?: number;
     precioVentaUsd?: number;
-    items: CreateComandaItemInput[];
+    items: CreateComandaProductItemInput[];
+    etapas: CreateComandaEtapaInput[];
     materiales?: CreateComandaMaterialInput[];
     adjuntos: CreateAdjuntoInput[];
   } | null {
     this.syncCreatorFieldsFromDom();
-    const proyectoId = this.formProyectoId.trim();
-    const titulo = this.formTitulo.trim();
-    if (!proyectoId || !titulo) return null;
+    const proyectoId = Number(this.formProyectoId);
+    if (!Number.isFinite(proyectoId) || proyectoId <= 0) return null;
 
-    const items: CreateComandaItemInput[] = this.draftItems
-      .filter((r) => r.titulo.trim().length > 0)
+    const items: CreateComandaProductItemInput[] = this.draftProducts
+      .filter((r) => r.producto.trim().length > 0)
       .map((r) => ({
-        titulo: r.titulo.trim(),
-        descripcion: r.descripcion.trim() || null,
-        rolCodigo: r.rolCodigo,
-        trabajadorAsignadoId: r.trabajadorAsignadoId || null,
-        visibleCliente: r.visibleCliente,
+        producto: r.producto.trim(),
+        medida: r.medida.trim() || null,
+        cantidad: Math.max(1, r.cantidad || 1),
+        especificaciones: r.especificaciones.trim() || null,
+      }));
+    if (items.length === 0) return null;
+
+    const etapas: CreateComandaEtapaInput[] = this.draftEtapas
+      .filter((e) => e.nombreEtapa.trim().length > 0)
+      .map((e, idx) => ({
+        nombreEtapa: e.nombreEtapa.trim(),
+        rolCodigo: e.rolCodigo,
+        orden: idx + 1,
+        checklist: e.checklistText
+          .split('\n')
+          .map((line) => line.trim())
+          .filter(Boolean),
       }));
 
     const adjuntos: CreateAdjuntoInput[] = this.draftAdjuntos
-      .filter((r) => r.nombre.trim().length > 0 && r.url.trim().length > 0)
-      .map((r) => ({
-        nombre: r.nombre.trim(),
-        url: r.url.trim(),
-        proveedor: r.url.toLowerCase().includes('dropbox') ? 'dropbox' : r.url.toLowerCase().includes('drive') ? 'google_drive' : 'externo',
-        tipo: r.tipo,
-        visibleCliente: r.visibleCliente,
+      .filter((a) => a.nombreArchivo.trim().length > 0 && a.urlExterna.trim().length > 0)
+      .map((a) => ({
+        nombreArchivo: a.nombreArchivo.trim(),
+        urlExterna: a.urlExterna.trim(),
+        tipo: a.tipo,
       }));
 
     const base = {
       proyectoId,
-      titulo,
-      tipoTrabajo: this.formTipo,
-      prioridad: this.formPrioridad,
-      fechaEntregaEstimada: this.formFechaEntrega ? new Date(this.formFechaEntrega).toISOString() : null,
-      resumenPublico: this.formResumenPublico.trim() || null,
       notasInternas: this.formNotasInternas.trim() || null,
-      especificacion3dJson: includeFinancials && this.formSpec3dJson.trim() ? this.formSpec3dJson.trim() : null,
+      especificacion3dJson:
+        includeFinancials && this.formSpec3dJson.trim() ? this.formSpec3dJson.trim() : null,
       items,
+      etapas,
       adjuntos,
     };
 
     if (!includeFinancials) return base;
 
     const materiales: CreateComandaMaterialInput[] = this.draftMaterials
-      .filter((m) => m.materialId && m.cantidad > 0)
+      .filter((m) => m.materialId > 0 && m.cantidad > 0)
       .map((m) => ({ materialId: m.materialId, cantidad: m.cantidad }));
 
     return {
       ...base,
-      costoDirectoUsd: Math.max(0, Number(this.formCostoDirecto) || 0),
       margenPct: Math.max(0, Number(this.formMargenPct) || 0),
       precioVentaUsd: Math.max(0, Number(this.formPrecioVenta) || 0),
       materiales,
@@ -357,7 +331,7 @@ export class OperationsPanelView {
     }
 
     if (user.esAdmin) {
-      this.applyQuotePrefill(state.prefillFromQuote);
+      this.applyPendingSignSpec(state.pendingSignSpec);
       this.container.innerHTML = this.renderAdminPanel(state);
       this.materialsContainer.innerHTML = this.renderMaterialsCatalog(state);
     } else {
@@ -371,9 +345,11 @@ export class OperationsPanelView {
     const canCreateNoCosts = user.puedeCrearComandas && !user.puedeVerCostos;
 
     const filtered = this.filterComandas(state);
-    const totalPending = state.comandas.filter((c) => c.estado === 'pendiente').length;
-    const totalProgress = state.comandas.filter((c) => c.estado === 'en_progreso').length;
-    const totalDone = state.comandas.filter((c) => c.estado === 'lista' || c.estado === 'entregada').length;
+    const totalPending = state.comandas.filter((c) => c.estadoGeneral === 'pendiente').length;
+    const totalProgress = state.comandas.filter((c) => c.estadoGeneral === 'en_proceso').length;
+    const totalDone = state.comandas.filter(
+      (c) => c.estadoGeneral === 'completada' || c.estadoGeneral === 'entregada',
+    ).length;
 
     const headerHtml = `
       <div class="card card-accent ops-header">
@@ -386,8 +362,8 @@ export class OperationsPanelView {
           </div>
           <h2 class="tv-title">Mi Bandeja — ${escapeHtml(user.nombre)}</h2>
           <p class="muted small">
-            Mostrando únicamente comandas asignadas a tu rol operativo (<strong>${escapeHtml(user.rolNombre)}</strong>).
-            Los costos y márgenes internos están ocultos por permisos.
+            Mostrando las comandas vinculadas a tu rol operativo (<strong>${escapeHtml(user.rolNombre)}</strong>).
+            Solo puedes marcar las tareas del checklist pertenecientes a tus etapas.
           </p>
         </div>
         <div class="row wrap">
@@ -405,8 +381,8 @@ export class OperationsPanelView {
       <div class="kpi-row kpi-4">
         <div class="stat"><span>En mi bandeja</span><b>${state.comandas.length}</b></div>
         <div class="stat"><span>Pendientes</span><b class="warn">${totalPending}</b></div>
-        <div class="stat"><span>En progreso</span><b class="accent">${totalProgress}</b></div>
-        <div class="stat"><span>Listas / Entregadas</span><b class="good">${totalDone}</b></div>
+        <div class="stat"><span>En proceso</span><b class="accent">${totalProgress}</b></div>
+        <div class="stat"><span>Completadas / Entregadas</span><b class="good">${totalDone}</b></div>
       </div>
     `;
 
@@ -419,24 +395,20 @@ export class OperationsPanelView {
       ? `<div class="alert alert-danger">${escapeHtml(state.opsError)}</div>`
       : '';
 
-    const listDetailHtml = `
+    return `
+      ${headerHtml}
+      ${errorHtml}
+      ${creatorHtml}
       <div class="ops-toolbar card">
         <div class="row wrap between">
           <div class="row wrap">
-            <input type="text" id="ops-search" class="inp inp-sm" placeholder="Buscar código o título…" value="${escapeHtml(state.searchQuery)}" />
-            <select id="ops-filter-status" class="inp inp-sm">
-              <option value="todas" ${state.statusFilter === 'todas' ? 'selected' : ''}>Todos los estados</option>
-              <option value="pendiente" ${state.statusFilter === 'pendiente' ? 'selected' : ''}>Pendiente</option>
-              <option value="en_progreso" ${state.statusFilter === 'en_progreso' ? 'selected' : ''}>En progreso</option>
-              <option value="lista" ${state.statusFilter === 'lista' ? 'selected' : ''}>Lista</option>
-              <option value="entregada" ${state.statusFilter === 'entregada' ? 'selected' : ''}>Entregada</option>
-            </select>
-            <select id="ops-filter-priority" class="inp inp-sm">
-              <option value="todas" ${state.priorityFilter === 'todas' ? 'selected' : ''}>Todas las prioridades</option>
-              <option value="urgente" ${state.priorityFilter === 'urgente' ? 'selected' : ''}>Urgente</option>
-              <option value="alta" ${state.priorityFilter === 'alta' ? 'selected' : ''}>Alta</option>
-              <option value="normal" ${state.priorityFilter === 'normal' ? 'selected' : ''}>Normal</option>
-              <option value="baja" ${state.priorityFilter === 'baja' ? 'selected' : ''}>Baja</option>
+            <input type="text" id="ops-search" class="inp inp-sm" placeholder="Buscar código, cliente o producto…" value="${escapeHtml(state.searchQuery)}" />
+            <select id="ops-filter-estado" class="inp inp-sm">
+              <option value="todas" ${state.estadoFilter === 'todas' ? 'selected' : ''}>Todos los estados</option>
+              <option value="pendiente" ${state.estadoFilter === 'pendiente' ? 'selected' : ''}>Pendiente</option>
+              <option value="en_proceso" ${state.estadoFilter === 'en_proceso' ? 'selected' : ''}>En proceso</option>
+              <option value="completada" ${state.estadoFilter === 'completada' ? 'selected' : ''}>Completada</option>
+              <option value="entregada" ${state.estadoFilter === 'entregada' ? 'selected' : ''}>Entregada</option>
             </select>
           </div>
           <span class="muted tiny">${filtered.length} comanda(s)</span>
@@ -448,22 +420,18 @@ export class OperationsPanelView {
           ${
             filtered.length === 0
               ? `<div class="card empty-state"><p class="muted small">No tienes comandas asignadas con estos filtros.</p></div>`
-              : filtered
-                  .map((c) => this.renderComandaCard(c, c.id === state.selectedComandaId, false))
-                  .join('')
+              : filtered.map((c) => this.renderComandaCard(c, c.id === state.selectedComandaId, false)).join('')
           }
         </div>
         <div class="ops-detail">
           ${
             state.selectedComanda
               ? this.renderComandaDetail(state.selectedComanda, state, false)
-              : `<div class="card empty-state"><p class="muted small">Selecciona una comanda para ver sus etapas y archivos de taller.</p></div>`
+              : `<div class="card empty-state"><p class="muted small">Selecciona una comanda para ver sus productos, etapas y checklist.</p></div>`
           }
         </div>
       </div>
     `;
-
-    return `${headerHtml}${errorHtml}${creatorHtml}${listDetailHtml}`;
   }
 
   private renderAdminPanel(state: OperationsState): string {
@@ -471,8 +439,8 @@ export class OperationsPanelView {
       { id: 'resumen', label: 'Resumen & Métricas' },
       { id: 'comandas', label: `Comandas (${state.comandas.length})` },
       { id: 'crear', label: '＋ Nueva Comanda' },
-      { id: 'auditoria', label: 'Auditoría' },
-      { id: 'equipo', label: `Equipo & Roles (${state.trabajadores.length})` },
+      { id: 'sesiones', label: `Sesiones (${state.sesiones.length})` },
+      { id: 'equipo', label: `Equipo & Roles (${state.empleados.length})` },
     ];
 
     const subNav = `
@@ -481,11 +449,11 @@ export class OperationsPanelView {
           <div class="row wrap">
             <span class="pill">ADMINISTRADOR</span>
             <span class="badge ${state.backendMode === 'api' ? 'badge-good' : 'badge-warn'}">
-              ${state.backendMode === 'api' ? 'SQLite Live' : 'Modo Demo (localStorage)'}
+              ${state.backendMode === 'api' ? 'SQLite Live (ERD 12 tablas)' : 'Modo Demo (localStorage)'}
             </span>
           </div>
           <h2 class="tv-title">Tablero de Control &amp; Comandas</h2>
-          <p class="muted small">Métricas de avance por comanda, trabajador y rol, gestión financiera, snapshots de costos y auditoría.</p>
+          <p class="muted small">Avance por comanda, empleado y rol (incluye Corte Láser), snapshots de costos y sesiones.</p>
         </div>
         <div class="row wrap">
           <button type="button" class="btn btn-primary" data-action="nav-page" data-arg="cotizador">Ir al Cotizador 3D</button>
@@ -518,8 +486,8 @@ export class OperationsPanelView {
       case 'crear':
         body = `<div class="card card-accent">${this.renderComandaCreator(state, true)}</div>`;
         break;
-      case 'auditoria':
-        body = this.renderAdminAudit(state);
+      case 'sesiones':
+        body = this.renderAdminSesiones(state);
         break;
       case 'equipo':
         body = this.renderAdminTeam(state);
@@ -535,13 +503,16 @@ export class OperationsPanelView {
       return `<div class="card empty-state"><p class="muted small">Cargando métricas de avance…</p></div>`;
     }
 
+    const r = m.resumen;
+
     return `
-      <div class="kpi-row kpi-5">
-        <div class="stat"><span>Total Comandas</span><b>${m.resumen.totalComandas}</b></div>
-        <div class="stat"><span>En Progreso</span><b class="accent">${m.resumen.comandasEnProgreso}</b></div>
-        <div class="stat"><span>Listas / Entregadas</span><b class="good">${m.resumen.comandasListas}</b></div>
-        <div class="stat"><span>Avance Promedio</span><b class="accent">${m.resumen.progresoPromedioPct}%</b></div>
-        <div class="stat"><span>Etapas Completadas</span><b class="good">${m.resumen.itemsCompletados} / ${m.resumen.totalItems}</b></div>
+      <div class="kpi-row kpi-6">
+        <div class="stat"><span>Total Comandas</span><b>${r.totalComandas}</b></div>
+        <div class="stat"><span>En Proceso</span><b class="accent">${r.comandasEnProceso}</b></div>
+        <div class="stat"><span>Completadas</span><b class="good">${r.comandasCompletadas}</b></div>
+        <div class="stat"><span>Entregadas</span><b class="sky">${r.comandasEntregadas}</b></div>
+        <div class="stat"><span>Avance Promedio</span><b class="accent">${r.progresoPromedioPct}%</b></div>
+        <div class="stat"><span>Etapas / Checks</span><b class="good">${r.etapasCompletadas}/${r.totalEtapas} · ${r.checksCompletados}/${r.totalChecks}</b></div>
       </div>
 
       <div class="card">
@@ -554,12 +525,12 @@ export class OperationsPanelView {
             <thead>
               <tr>
                 <th>Código</th>
-                <th>Proyecto / Comanda</th>
+                <th>Proyecto / Productos</th>
                 <th>Cliente</th>
                 <th>Estado</th>
-                <th>Prioridad</th>
-                <th>Etapas</th>
+                <th>Etapas / Checks</th>
                 <th>Avance</th>
+                <th>Costo Mat.</th>
                 <th>Venta USD</th>
                 <th></th>
               </tr>
@@ -569,17 +540,17 @@ export class OperationsPanelView {
                 .map(
                   (c) => `
                     <tr>
-                      <td><b class="accent">${escapeHtml(c.codigo)}</b></td>
-                      <td><b>${escapeHtml(c.titulo)}</b><span class="muted tiny block">${escapeHtml(c.proyectoNombre)}</span></td>
+                      <td><b class="accent">${escapeHtml(c.codigoComanda)}</b></td>
+                      <td><b>${escapeHtml(c.proyectoNombre)}</b><span class="muted tiny block">${escapeHtml(c.itemsResumen)}</span></td>
                       <td class="small">${escapeHtml(c.clienteNombre)}</td>
-                      <td><span class="badge ${statusBadgeClass(c.estado)}">${escapeHtml(STATUS_LABELS[c.estado] ?? c.estado)}</span></td>
-                      <td><span class="badge ${priorityBadgeClass(c.prioridad)}">${escapeHtml(PRIORITY_LABELS[c.prioridad] ?? c.prioridad)}</span></td>
-                      <td class="small">${c.itemsCompletados}/${c.itemsTotal}</td>
+                      <td><span class="badge ${estadoBadgeClass(c.estadoGeneral)}">${escapeHtml(ESTADO_LABELS[c.estadoGeneral] ?? c.estadoGeneral)}</span></td>
+                      <td class="small">${c.etapasCompletadas}/${c.etapasTotal} · ${c.checksCompletados}/${c.checksTotal}</td>
                       <td class="bar-cell">
                         <div class="row"><div class="progress-track"><div class="progress-fill" style="width:${c.progresoPct}%"></div></div><b class="tiny">${c.progresoPct}%</b></div>
                       </td>
-                      <td class="small bold">${formatUSD(c.precioVentaUsd)}</td>
-                      <td><button type="button" class="btn-mini" data-action="open-comanda-from-metrics" data-id="${escapeHtml(c.id)}">Abrir</button></td>
+                      <td class="small muted">${formatUSD(c.costoMaterialesUsd)}</td>
+                      <td class="small bold good">${formatUSD(c.precioVentaUsd)}</td>
+                      <td><button type="button" class="btn-mini" data-action="open-comanda-from-metrics" data-id="${c.id}">Abrir</button></td>
                     </tr>
                   `,
                 )
@@ -591,18 +562,24 @@ export class OperationsPanelView {
 
       <div class="metrics-grid-2">
         <div class="card">
-          <h3 class="card-title big-title">% de avance por trabajador</h3>
+          <h3 class="card-title big-title">Rendimiento por empleado (checks y sesiones)</h3>
           <div class="metric-bars">
-            ${m.porTrabajador
+            ${m.porEmpleado
               .map(
-                (w) => `
+                (e) => `
                   <div class="metric-bar-row">
-                    <div class="row between">
-                      <div><b class="small">${escapeHtml(w.nombre)}</b> <span class="muted tiny">(${escapeHtml(w.rolNombre)})</span></div>
-                      <span class="tiny"><b>${w.progresoPct}%</b> · ${w.completados}/${w.totalAsignados}</span>
+                    <div class="row between wrap">
+                      <div class="row wrap">
+                        <b class="small">${escapeHtml(e.nombre)}</b>
+                        <span class="badge badge-sky">${escapeHtml(e.rolNombre)}</span>
+                        ${e.sesionActiva ? `<span class="badge badge-online">● Online</span>` : ''}
+                      </div>
+                      <span class="tiny"><b class="good">${e.checksCompletados} checks</b> · ${e.etapasDeSuRol} etapas rol</span>
                     </div>
-                    <div class="progress-track"><div class="progress-fill" style="width:${w.progresoPct}%"></div></div>
-                    <div class="muted tiny">Pendientes: ${w.pendientes} · En progreso: ${w.enProgreso} · Completados: ${w.completados}</div>
+                    <div class="muted tiny">
+                      @${escapeHtml(e.usuario)} · Último login: ${escapeHtml(formatDateTime(e.ultimoLoginAt))}
+                      ${e.activo ? '' : ' · <span class="danger-text">Inactivo</span>'}
+                    </div>
                   </div>
                 `,
               )
@@ -611,18 +588,18 @@ export class OperationsPanelView {
         </div>
 
         <div class="card">
-          <h3 class="card-title big-title">% de avance por rol operativo</h3>
+          <h3 class="card-title big-title">% de avance por rol operativo (10 roles)</h3>
           <div class="metric-bars">
             ${m.porRol
               .map(
-                (r) => `
+                (rol) => `
                   <div class="metric-bar-row">
                     <div class="row between">
-                      <b class="small">${escapeHtml(r.rolNombre)}</b>
-                      <span class="tiny"><b>${r.progresoPct}%</b> · ${r.completados}/${r.totalItems}</span>
+                      <b class="small">${escapeHtml(rol.rolNombre)}</b>
+                      <span class="tiny"><b>${rol.progresoPct}%</b> · ${rol.checksCompletados}/${rol.checksTotal} checks</span>
                     </div>
-                    <div class="progress-track"><div class="progress-fill" style="width:${r.progresoPct}%"></div></div>
-                    <div class="muted tiny">Pendientes: ${r.pendientes} · En progreso: ${r.enProgreso} · Completados: ${r.completados}</div>
+                    <div class="progress-track"><div class="progress-fill" style="width:${rol.progresoPct}%"></div></div>
+                    <div class="muted tiny">Etapas: ${rol.etapasCompletadas}/${rol.etapasTotal} completadas · ${rol.etapasEnProceso} en proceso</div>
                   </div>
                 `,
               )
@@ -639,21 +616,13 @@ export class OperationsPanelView {
       <div class="ops-toolbar card">
         <div class="row wrap between">
           <div class="row wrap">
-            <input type="text" id="ops-search" class="inp inp-sm" placeholder="Buscar código, cliente o título…" value="${escapeHtml(state.searchQuery)}" />
-            <select id="ops-filter-status" class="inp inp-sm">
-              <option value="todas" ${state.statusFilter === 'todas' ? 'selected' : ''}>Todos los estados</option>
-              <option value="pendiente" ${state.statusFilter === 'pendiente' ? 'selected' : ''}>Pendiente</option>
-              <option value="en_progreso" ${state.statusFilter === 'en_progreso' ? 'selected' : ''}>En progreso</option>
-              <option value="lista" ${state.statusFilter === 'lista' ? 'selected' : ''}>Lista</option>
-              <option value="entregada" ${state.statusFilter === 'entregada' ? 'selected' : ''}>Entregada</option>
-              <option value="cancelada" ${state.statusFilter === 'cancelada' ? 'selected' : ''}>Cancelada</option>
-            </select>
-            <select id="ops-filter-priority" class="inp inp-sm">
-              <option value="todas" ${state.priorityFilter === 'todas' ? 'selected' : ''}>Todas las prioridades</option>
-              <option value="urgente" ${state.priorityFilter === 'urgente' ? 'selected' : ''}>Urgente</option>
-              <option value="alta" ${state.priorityFilter === 'alta' ? 'selected' : ''}>Alta</option>
-              <option value="normal" ${state.priorityFilter === 'normal' ? 'selected' : ''}>Normal</option>
-              <option value="baja" ${state.priorityFilter === 'baja' ? 'selected' : ''}>Baja</option>
+            <input type="text" id="ops-search" class="inp inp-sm" placeholder="Buscar código, cliente o producto…" value="${escapeHtml(state.searchQuery)}" />
+            <select id="ops-filter-estado" class="inp inp-sm">
+              <option value="todas" ${state.estadoFilter === 'todas' ? 'selected' : ''}>Todos los estados</option>
+              <option value="pendiente" ${state.estadoFilter === 'pendiente' ? 'selected' : ''}>Pendiente</option>
+              <option value="en_proceso" ${state.estadoFilter === 'en_proceso' ? 'selected' : ''}>En proceso</option>
+              <option value="completada" ${state.estadoFilter === 'completada' ? 'selected' : ''}>Completada</option>
+              <option value="entregada" ${state.estadoFilter === 'entregada' ? 'selected' : ''}>Entregada</option>
             </select>
           </div>
           <div class="row">
@@ -682,22 +651,26 @@ export class OperationsPanelView {
     `;
   }
 
-  private renderComandaCard(c: OperationsState['comandas'][number], active: boolean, showFinancials: boolean): string {
+  private renderComandaCard(
+    c: OperationsState['comandas'][number],
+    active: boolean,
+    showFinancials: boolean,
+  ): string {
     return `
-      <button type="button" class="comanda-card ${active ? 'is-active' : ''}" data-action="select-comanda" data-id="${escapeHtml(c.id)}">
+      <button type="button" class="comanda-card ${active ? 'is-active' : ''}" data-action="select-comanda" data-id="${c.id}">
         <div class="row between">
-          <b class="accent small">${escapeHtml(c.codigo)}</b>
-          <span class="badge ${priorityBadgeClass(c.prioridad)}">${escapeHtml(PRIORITY_LABELS[c.prioridad] ?? c.prioridad)}</span>
+          <b class="accent small">${escapeHtml(c.codigoComanda)}</b>
+          <span class="badge ${estadoBadgeClass(c.estadoGeneral)}">${escapeHtml(ESTADO_LABELS[c.estadoGeneral] ?? c.estadoGeneral)}</span>
         </div>
-        <div class="comanda-card-title">${escapeHtml(c.titulo)}</div>
-        <div class="muted tiny">${escapeHtml(c.clienteNombre)} · ${escapeHtml(c.proyectoNombre)}</div>
+        <div class="comanda-card-title">${escapeHtml(c.proyectoNombre)}</div>
+        <div class="muted tiny">${escapeHtml(c.clienteNombre)} · ${escapeHtml(c.itemsResumen)}</div>
         <div class="row between top-gap">
-          <span class="badge ${statusBadgeClass(c.estado)}">${escapeHtml(STATUS_LABELS[c.estado] ?? c.estado)}</span>
-          <span class="tiny muted">${c.itemsCompletados}/${c.itemsTotal} · <b>${c.progresoPct}%</b></span>
+          <span class="tiny muted">${c.etapasCompletadas}/${c.etapasTotal} etapas · ${c.checksCompletados}/${c.checksTotal} checks</span>
+          <b class="tiny accent">${c.progresoPct}%</b>
         </div>
         <div class="progress-track sm"><div class="progress-fill" style="width:${c.progresoPct}%"></div></div>
         <div class="row between tiny muted">
-          <span>Entrega: ${escapeHtml(formatDateShort(c.fechaEntregaEstimada))}</span>
+          <span>Actualizada: ${escapeHtml(formatDateTime(c.updatedAt))}</span>
           ${showFinancials && c.precioVentaUsd !== undefined ? `<b class="good">${formatUSD(c.precioVentaUsd)}</b>` : ''}
         </div>
       </button>
@@ -707,34 +680,138 @@ export class OperationsPanelView {
   private renderComandaDetail(detail: ComandaDetail, state: OperationsState, isAdmin: boolean): string {
     const user = state.user!;
     const validSpec = parseSignSpecJson(detail.especificacion3dJson);
+    const canSeeComprobante = user.esAdmin || user.puedeCrearComandas;
+
+    const estadoControl = isAdmin
+      ? `
+        <div class="row wrap">
+          <label class="lbl m-0" for="comanda-estado-select">Estado general:</label>
+          <select id="comanda-estado-select" class="inp inp-sm" data-action-change="comanda-estado" data-id="${detail.id}">
+            ${(['pendiente', 'en_proceso', 'completada', 'entregada'] as ComandaEstadoGeneral[])
+              .map(
+                (st) =>
+                  `<option value="${st}" ${detail.estadoGeneral === st ? 'selected' : ''}>${escapeHtml(ESTADO_LABELS[st] ?? st)}</option>`,
+              )
+              .join('')}
+          </select>
+        </div>
+      `
+      : '';
 
     const financeHtml = isAdmin
       ? `
         <div class="finance-strip">
-          <div class="tv-tile"><span>Costo directo</span><b>${formatUSD(detail.costoDirectoUsd ?? 0)}</b></div>
+          <div class="tv-tile"><span>Costo materiales (snapshot)</span><b>${formatUSD(detail.costoMaterialesUsd ?? 0)}</b></div>
           <div class="tv-tile"><span>Margen</span><b class="accent">${detail.margenPct ?? 0}%</b></div>
           <div class="tv-tile"><span>Precio venta</span><b class="good">${formatUSD(detail.precioVentaUsd ?? 0)}</b></div>
         </div>
       `
       : '';
 
+    const productsHtml =
+      detail.items.length > 0
+        ? `<div class="product-items-grid">
+            ${detail.items
+              .map(
+                (it) => `
+                  <div class="product-item-card">
+                    <div class="row between">
+                      <b>${escapeHtml(it.producto)}</b>
+                      <span class="pill-soft">×${it.cantidad}</span>
+                    </div>
+                    ${it.medida ? `<span class="muted tiny block">Medida: <strong class="white">${escapeHtml(it.medida)}</strong></span>` : ''}
+                    ${it.especificaciones ? `<p class="muted tiny m-top-xs">${escapeHtml(it.especificaciones)}</p>` : ''}
+                  </div>
+                `,
+              )
+              .join('')}
+          </div>`
+        : `<p class="muted tiny">Sin productos registrados.</p>`;
+
+    const etapasHtml =
+      detail.etapas.length > 0
+        ? detail.etapas
+            .map((etapa) => {
+              const isMyRole = etapa.rolId === user.rolId;
+              const canEditChecks = user.esAdmin || isMyRole;
+              return `
+                <div class="etapa-card ${isMyRole && !isAdmin ? 'is-my-role' : ''} ${etapa.estado === 'completada' ? 'is-done' : etapa.estado === 'en_proceso' ? 'is-progress' : ''}">
+                  <div class="row between wrap">
+                    <div class="row wrap">
+                      <span class="pill-soft">#${etapa.orden}</span>
+                      <b class="small">${escapeHtml(etapa.nombreEtapa)}</b>
+                      <span class="badge ${etapa.rolCodigo === 'corte_laser' ? 'badge-laser' : 'badge-sky'}">${escapeHtml(etapa.rolNombre)}</span>
+                      ${isMyRole && !isAdmin ? `<span class="badge badge-progress">Tu etapa</span>` : ''}
+                    </div>
+                    <div class="row wrap">
+                      <span class="muted tiny">${etapa.checksCompletados}/${etapa.checksTotal}</span>
+                      <span class="badge ${estadoBadgeClass(etapa.estado)}">${escapeHtml(ESTADO_LABELS[etapa.estado] ?? etapa.estado)}</span>
+                    </div>
+                  </div>
+                  <div class="muted tiny">
+                    ${etapa.iniciadaAt ? `Inicio: ${escapeHtml(formatDateTime(etapa.iniciadaAt))}` : 'Sin iniciar'}
+                    ${etapa.completadaAt ? ` · Completada: ${escapeHtml(formatDateTime(etapa.completadaAt))}` : ''}
+                  </div>
+                  <div class="checklist-group">
+                    ${etapa.checklist
+                      .map(
+                        (ck) => `
+                          <label class="checklist-row ${ck.completado ? 'is-checked' : ''} ${!canEditChecks ? 'is-locked' : ''}">
+                            <input
+                              type="checkbox"
+                              ${ck.completado ? 'checked' : ''}
+                              ${!canEditChecks ? 'disabled' : ''}
+                              data-action-change="toggle-check"
+                              data-comanda="${detail.id}"
+                              data-check="${ck.id}"
+                            />
+                            <div class="checklist-body">
+                              <span class="checklist-desc">${escapeHtml(ck.descripcion)}</span>
+                              ${
+                                ck.completado
+                                  ? `<span class="checklist-meta">✓ ${escapeHtml(ck.completadoPorNombre || 'Equipo')} · ${escapeHtml(formatDateTime(ck.completadoAt))}</span>`
+                                  : canEditChecks
+                                    ? `<span class="muted tiny">Pendiente — marca para registrar tu nombre y hora</span>`
+                                    : `<span class="muted tiny">Solo editable por ${escapeHtml(etapa.rolNombre)}</span>`
+                              }
+                            </div>
+                          </label>
+                        `,
+                      )
+                      .join('')}
+                  </div>
+                </div>
+              `;
+            })
+            .join('')
+        : `<p class="muted small">Esta comanda no tiene etapas registradas.</p>`;
+
     const materialsHtml =
-      isAdmin && detail.materiales.length > 0
+      detail.materiales.length > 0
         ? `
           <div class="subcard">
-            <h4 class="card-title">Materiales con snapshot de costo</h4>
+            <h4 class="card-title">Materiales ${user.puedeVerCostos ? 'con snapshot de costo' : 'de producción'}</h4>
             <div class="table-wrap">
               <table class="data-table compact">
-                <thead><tr><th>Material</th><th>Cant.</th><th>Costo unit. snapshot</th><th>Subtotal</th></tr></thead>
+                <thead>
+                  <tr>
+                    <th>Material</th>
+                    <th>Cantidad</th>
+                    ${user.puedeVerCostos ? '<th>Costo unit. snapshot</th><th>Subtotal</th>' : ''}
+                  </tr>
+                </thead>
                 <tbody>
                   ${detail.materiales
                     .map(
                       (m) => `
                         <tr>
-                          <td>${escapeHtml(m.materialNombreSnapshot)}</td>
-                          <td>${m.cantidad} ${escapeHtml(m.unidadSnapshot)}</td>
-                          <td>${formatUSD(m.costoUnitarioSnapshotUsd ?? 0)}</td>
-                          <td><b>${formatUSD(m.subtotalSnapshotUsd ?? 0)}</b></td>
+                          <td>${escapeHtml(m.materialNombre)}</td>
+                          <td>${m.cantidad} ${escapeHtml(m.unidad)}</td>
+                          ${
+                            user.puedeVerCostos
+                              ? `<td>${formatUSD(m.costoUnitarioSnapshot ?? 0)}</td><td><b>${formatUSD(m.subtotalSnapshot ?? 0)}</b></td>`
+                              : ''
+                          }
                         </tr>
                       `,
                     )
@@ -746,57 +823,20 @@ export class OperationsPanelView {
         `
         : '';
 
-    const itemsHtml =
-      detail.items.length > 0
-        ? detail.items
-            .map((item) => {
-              const canToggle =
-                isAdmin ||
-                item.rolCodigo === user.rolCodigo ||
-                item.trabajadorAsignadoId === user.id;
-              return `
-                <div class="check-item ${item.estado === 'completado' ? 'is-done' : item.estado === 'en_progreso' ? 'is-progress' : ''}">
-                  <div class="check-item-head">
-                    <div>
-                      <div class="row wrap">
-                        <span class="pill-soft">#${item.orden}</span>
-                        <b class="small">${escapeHtml(item.titulo)}</b>
-                        <span class="badge badge-sky">${escapeHtml(item.rolNombre)}</span>
-                        ${item.visibleCliente ? `<span class="badge badge-good">Visible cliente</span>` : `<span class="badge badge-muted">Interno</span>`}
-                      </div>
-                      ${item.descripcion ? `<p class="muted tiny m-top-xs">${escapeHtml(item.descripcion)}</p>` : ''}
-                      <span class="muted tiny block m-top-xs">
-                        ${item.trabajadorAsignadoNombre ? `Asignado a: ${escapeHtml(item.trabajadorAsignadoNombre)} · ` : ''}
-                        ${item.actualizadoPorNombre ? `Actualizado por: ${escapeHtml(item.actualizadoPorNombre)}` : ''}
-                      </span>
-                    </div>
-                    <span class="badge ${statusBadgeClass(item.estado)}">${escapeHtml(STATUS_LABELS[item.estado] ?? item.estado)}</span>
-                  </div>
-                  ${
-                    canToggle
-                      ? `<div class="check-actions">
-                          <button type="button" class="btn-mini ${item.estado === 'pendiente' ? 'is-active' : ''}" data-action="set-item-status" data-comanda="${escapeHtml(detail.id)}" data-item="${escapeHtml(item.id)}" data-status="pendiente">Pendiente</button>
-                          <button type="button" class="btn-mini ${item.estado === 'en_progreso' ? 'is-active' : ''}" data-action="set-item-status" data-comanda="${escapeHtml(detail.id)}" data-item="${escapeHtml(item.id)}" data-status="en_progreso">En progreso</button>
-                          <button type="button" class="btn-mini ${item.estado === 'completado' ? 'is-active' : ''}" data-action="set-item-status" data-comanda="${escapeHtml(detail.id)}" data-item="${escapeHtml(item.id)}" data-status="completado">✓ Completado</button>
-                        </div>`
-                      : `<span class="muted tiny">Solo editable por ${escapeHtml(item.rolNombre)}</span>`
-                  }
-                </div>
-              `;
-            })
-            .join('')
-        : `<p class="muted small">Esta comanda no tiene etapas registradas.</p>`;
+    const visibleAdjuntos = detail.adjuntos.filter(
+      (a) => canSeeComprobante || a.tipo !== 'comprobante',
+    );
 
     const adjuntosHtml =
-      detail.adjuntos.length > 0
+      visibleAdjuntos.length > 0
         ? `<div class="attach-list">
-            ${detail.adjuntos
+            ${visibleAdjuntos
               .map(
                 (a) => `
-                  <a class="attach-item" href="${escapeHtml(safeHref(a.url))}" target="_blank" rel="noopener noreferrer">
+                  <a class="attach-item" href="${escapeHtml(safeHref(a.urlExterna))}" target="_blank" rel="noopener noreferrer">
                     <div>
-                      <b class="small">${escapeHtml(a.nombre)}</b>
-                      <span class="muted tiny block">${escapeHtml(a.proveedor.replace('_', ' ').toUpperCase())} · ${escapeHtml(a.tipo)} · ${a.visibleCliente ? 'Público cliente' : 'Solo taller'}</span>
+                      <b class="small">${escapeHtml(a.nombreArchivo)}</b>
+                      <span class="muted tiny block">${escapeHtml(ADJUNTO_TIPO_LABELS[a.tipo] ?? a.tipo)} · ${escapeHtml(formatDateTime(a.createdAt))}${a.subidoPorNombre ? ` · por ${escapeHtml(a.subidoPorNombre)}` : ''}</span>
                     </div>
                     <span class="accent tiny bold">Abrir ↗</span>
                   </a>
@@ -804,75 +844,78 @@ export class OperationsPanelView {
               )
               .join('')}
           </div>`
-        : `<p class="muted tiny">Sin adjuntos todavía.</p>`;
+        : `<p class="muted tiny">Sin adjuntos disponibles para tu rol.</p>`;
 
     return `
       <div class="card card-accent detail-card">
         <div class="row between wrap">
           <div>
             <div class="row wrap">
-              <span class="pill big">${escapeHtml(detail.codigo)}</span>
-              <span class="badge ${statusBadgeClass(detail.estado)}">${escapeHtml(STATUS_LABELS[detail.estado] ?? detail.estado)}</span>
-              <span class="badge ${priorityBadgeClass(detail.prioridad)}">${escapeHtml(PRIORITY_LABELS[detail.prioridad] ?? detail.prioridad)}</span>
+              <span class="pill big">${escapeHtml(detail.codigoComanda)}</span>
+              <span class="badge ${estadoBadgeClass(detail.estadoGeneral)}">${escapeHtml(ESTADO_LABELS[detail.estadoGeneral] ?? detail.estadoGeneral)}</span>
             </div>
-            <h3 class="tv-title top-gap">${escapeHtml(detail.titulo)}</h3>
-            <p class="muted small">${escapeHtml(detail.clienteNombre)} · ${escapeHtml(detail.proyectoNombre)} · Entrega: ${escapeHtml(formatDateShort(detail.fechaEntregaEstimada))}</p>
+            <h3 class="tv-title top-gap">${escapeHtml(detail.proyectoNombre)}</h3>
+            <p class="muted small">Cliente: <strong class="white">${escapeHtml(detail.clienteNombre)}</strong> · Actualizada: ${escapeHtml(formatDateTime(detail.updatedAt))}</p>
           </div>
           <div class="right">
-            <span class="tiny upper bold muted block">Avance</span>
+            <span class="tiny upper bold muted block">Avance total</span>
             <b class="price accent">${detail.progresoPct}%</b>
           </div>
         </div>
 
         <div class="progress-track lg"><div class="progress-fill" style="width:${detail.progresoPct}%"></div></div>
 
-        <div class="row wrap">
-          ${
-            validSpec
-              ? `<button type="button" class="btn btn-primary btn-sm" data-action="open-taller-comanda" data-id="${escapeHtml(detail.id)}">Abrir en Modo Taller 3D</button>`
-              : ''
-          }
-          ${
-            isAdmin && validSpec
-              ? `<button type="button" class="btn btn-ghost btn-sm" data-action="open-client-admin-comanda" data-id="${escapeHtml(detail.id)}">Vista Cliente 3D</button>
-                 <button type="button" class="btn btn-ghost btn-sm" data-action="load-quote-from-comanda" data-id="${escapeHtml(detail.id)}">Cargar en Cotizador</button>`
-              : ''
-          }
-          ${
-            isAdmin
-              ? `<button type="button" class="btn btn-ghost btn-sm" data-action="open-audit-comanda" data-id="${escapeHtml(detail.id)}">Ver Auditoría</button>`
-              : ''
-          }
+        <div class="row between wrap">
+          <div class="row wrap">
+            ${
+              validSpec
+                ? `<button type="button" class="btn btn-primary btn-sm" data-action="open-taller-comanda" data-id="${detail.id}">Abrir en Modo Taller 3D</button>`
+                : ''
+            }
+            ${
+              isAdmin && validSpec
+                ? `<button type="button" class="btn btn-ghost btn-sm" data-action="open-client-admin-comanda" data-id="${detail.id}">Vista Cliente 3D</button>
+                   <button type="button" class="btn btn-ghost btn-sm" data-action="load-quote-from-comanda" data-id="${detail.id}">Cargar en Cotizador</button>`
+                : ''
+            }
+          </div>
+          ${estadoControl}
         </div>
 
         ${financeHtml}
 
         ${
-          detail.resumenPublico || detail.notasInternas
-            ? `<div class="grid-2">
-                <div class="tv-tile"><span>Resumen público (cliente)</span><b class="soft">${escapeHtml(detail.resumenPublico || '—')}</b></div>
-                <div class="tv-tile"><span>Notas internas de taller</span><b class="soft">${escapeHtml(detail.notasInternas || '—')}</b></div>
+          detail.notasInternas
+            ? `<div class="tv-tile notes-box">
+                <span class="accent">Notas internas de taller</span>
+                <b class="soft">${escapeHtml(detail.notasInternas)}</b>
               </div>`
             : ''
         }
 
         <div class="subcard">
-          <h4 class="card-title">Checklist de etapas (${detail.itemsCompletados}/${detail.itemsTotal})</h4>
-          <div class="check-list">${itemsHtml}</div>
+          <h4 class="card-title">Productos (comanda_items · ${detail.items.length})</h4>
+          ${productsHtml}
+        </div>
+
+        <div class="subcard">
+          <h4 class="card-title">Etapas y Checklist (${detail.etapasCompletadas}/${detail.etapasTotal} etapas · ${detail.checksCompletados}/${detail.checksTotal} checks)</h4>
+          <div class="etapas-stack">${etapasHtml}</div>
         </div>
 
         ${materialsHtml}
 
         <div class="subcard">
-          <h4 class="card-title">Adjuntos y enlaces (Google Drive / Dropbox)</h4>
+          <h4 class="card-title">Adjuntos externos (Google Drive / Dropbox)</h4>
           ${adjuntosHtml}
-          <form id="add-adjunto-form" class="inline-form top-gap" data-comanda-id="${escapeHtml(detail.id)}">
-            <input type="text" id="adj-nombre" class="inp inp-sm" placeholder="Nombre (ej. Arte final v2)" required />
+          <form id="add-adjunto-form" class="inline-form top-gap" data-comanda-id="${detail.id}">
+            <input type="text" id="adj-nombre" class="inp inp-sm" placeholder="Nombre del archivo" required />
             <input type="url" id="adj-url" class="inp inp-sm" placeholder="https://drive.google.com/..." required />
             <select id="adj-tipo" class="inp inp-sm">
-              ${ADJUNTO_TIPOS.map((t) => `<option value="${t.value}">${t.label}</option>`).join('')}
+              <option value="diseno">Diseño</option>
+              <option value="referencia">Referencia</option>
+              ${canSeeComprobante ? `<option value="comprobante">Comprobante</option>` : ''}
             </select>
-            <label class="check small"><input type="checkbox" id="adj-visible" checked /> Visible cliente</label>
             <button type="submit" class="btn btn-primary btn-sm">Agregar</button>
           </form>
         </div>
@@ -884,29 +927,23 @@ export class OperationsPanelView {
     const projectOptions = state.proyectos
       .map(
         (p) =>
-          `<option value="${escapeHtml(p.id)}" ${p.id === this.formProyectoId ? 'selected' : ''}>${escapeHtml(p.codigo)} — ${escapeHtml(p.nombre)} (${escapeHtml(p.clienteNombre)})</option>`,
+          `<option value="${p.id}" ${String(p.id) === this.formProyectoId ? 'selected' : ''}>${escapeHtml(p.nombre)} (${escapeHtml(p.clienteNombre)})</option>`,
       )
       .join('');
 
     const clienteOptions = state.clientes
-      .map((c) => `<option value="${escapeHtml(c.id)}">${escapeHtml(c.nombre)}${c.empresa ? ` — ${escapeHtml(c.empresa)}` : ''}</option>`)
+      .map(
+        (c) =>
+          `<option value="${c.id}">${escapeHtml(c.nombre)}${c.documento ? ` — ${escapeHtml(c.documento)}` : ''}</option>`,
+      )
       .join('');
 
     const operationalRoles = state.roles.filter((r) => r.codigo !== 'administrador');
     const roleOptionsHtml = (selected: string): string =>
       operationalRoles
         .map(
-          (r) => `<option value="${escapeHtml(r.codigo)}" ${r.codigo === selected ? 'selected' : ''}>${escapeHtml(r.nombre)}</option>`,
-        )
-        .join('');
-
-    const workerOptionsHtml = (selected: string): string =>
-      `<option value="">Sin asignar</option>` +
-      state.trabajadores
-        .filter((w) => w.activo)
-        .map(
-          (w) =>
-            `<option value="${escapeHtml(w.id)}" ${w.id === selected ? 'selected' : ''}>${escapeHtml(w.nombre)} (${escapeHtml(w.rolNombre)})</option>`,
+          (r) =>
+            `<option value="${escapeHtml(r.codigo)}" ${r.codigo === selected ? 'selected' : ''}>${escapeHtml(r.nombre)}</option>`,
         )
         .join('');
 
@@ -920,33 +957,32 @@ export class OperationsPanelView {
             <h4 class="card-title">Diseño 3D y costos (snapshot)</h4>
             <button type="button" class="btn-mini is-active" data-action="import-current-quote">Importar del Cotizador 3D actual</button>
           </div>
-          <div class="grid-3">
-            <div><label class="lbl">Costo directo USD</label><input type="number" id="cmd-costo" min="0" step="0.01" class="inp" value="${escapeHtml(this.formCostoDirecto)}" /></div>
+          <div class="grid-2">
             <div><label class="lbl">Margen %</label><input type="number" id="cmd-margen" min="0" step="0.5" class="inp" value="${escapeHtml(this.formMargenPct)}" /></div>
             <div><label class="lbl">Precio venta USD</label><input type="number" id="cmd-precio" min="0" step="0.01" class="inp" value="${escapeHtml(this.formPrecioVenta)}" /></div>
           </div>
           <div class="top-gap">
-            <label class="lbl">Especificación 3D JSON (opcional — se genera al importar del Cotizador)</label>
+            <label class="lbl">Especificación 3D JSON (opcional — se precarga desde el Cotizador)</label>
             <textarea id="cmd-spec3d" class="inp textarea-sm" rows="2" placeholder='{"jobType":"fachada",...}'>${escapeHtml(this.formSpec3dJson)}</textarea>
           </div>
 
           <div class="divider"></div>
           <div class="row between">
-            <span class="lbl m-0">Materiales del catálogo (se guarda snapshot histórico de precio)</span>
+            <span class="lbl m-0">Materiales del catálogo (guarda <code>costo_unitario_snapshot</code>)</span>
             <button type="button" class="btn-mini" data-action="add-draft-mat" ${activeMats.length === 0 ? 'disabled' : ''}>＋ Material</button>
           </div>
           <div class="draft-rows">
             ${this.draftMaterials
               .map((row, idx) => {
                 const mat = matMap.get(row.materialId);
-                const subtotal = (mat?.costoUnitarioUsd ?? 0) * (row.cantidad || 0);
+                const subtotal = (mat?.costoUnitarioActual ?? 0) * (row.cantidad || 0);
                 return `
                   <div class="draft-row mat-row">
                     <select id="draft-mat-id-${idx}" class="inp inp-sm">
                       ${activeMats
                         .map(
                           (m) =>
-                            `<option value="${escapeHtml(m.id)}" ${m.id === row.materialId ? 'selected' : ''}>${escapeHtml(m.nombre)} (${formatUSD(m.costoUnitarioUsd ?? 0)}/${escapeHtml(m.unidad)})</option>`,
+                            `<option value="${m.id}" ${m.id === row.materialId ? 'selected' : ''}>${escapeHtml(m.nombre)} (${formatUSD(m.costoUnitarioActual ?? 0)}/${escapeHtml(m.unidad)})</option>`,
                         )
                         .join('')}
                     </select>
@@ -968,7 +1004,7 @@ export class OperationsPanelView {
           <span class="card-title">${includeFinancials ? 'Administrador · Creación completa' : 'Atención al cliente · Sin costos ni márgenes'}</span>
           <h3 class="tv-title">Nueva Comanda</h3>
         </div>
-        ${state.prefillFromQuote ? `<span class="badge badge-good">Precargada desde Cotizador 3D</span>` : ''}
+        ${state.pendingSignSpec ? `<span class="badge badge-good">Precargada desde Cotizador 3D</span>` : ''}
       </div>
 
       <div class="quick-create-grid">
@@ -976,7 +1012,7 @@ export class OperationsPanelView {
           <h4 class="card-title">Alta rápida de cliente</h4>
           <div class="grid-2">
             <input type="text" id="qc-nombre" class="inp inp-sm" placeholder="Nombre cliente *" required />
-            <input type="text" id="qc-empresa" class="inp inp-sm" placeholder="Empresa (opcional)" />
+            <input type="text" id="qc-documento" class="inp inp-sm" placeholder="Documento (ej. 28.110.147)" />
             <input type="text" id="qc-telefono" class="inp inp-sm" placeholder="Teléfono" />
             <input type="email" id="qc-email" class="inp inp-sm" placeholder="Correo" />
           </div>
@@ -989,10 +1025,8 @@ export class OperationsPanelView {
             <option value="">Selecciona cliente…</option>
             ${clienteOptions}
           </select>
-          <div class="grid-2">
-            <input type="text" id="qp-nombre" class="inp inp-sm" placeholder="Nombre proyecto *" required />
-            <input type="date" id="qp-fecha" class="inp inp-sm" />
-          </div>
+          <input type="text" id="qp-nombre" class="inp inp-sm" placeholder="Nombre del proyecto *" required />
+          <input type="text" id="qp-desc" class="inp inp-sm" placeholder="Descripción breve (opcional)" />
           <button type="submit" class="btn btn-ghost btn-sm">＋ Crear proyecto</button>
         </form>
       </div>
@@ -1007,37 +1041,30 @@ export class OperationsPanelView {
             </select>
           </div>
           <div>
-            <label class="lbl" for="cmd-titulo">Título de la comanda *</label>
-            <input type="text" id="cmd-titulo" class="inp" placeholder="Ej. Fachada ACM Café Central" value="${escapeHtml(this.formTitulo)}" required />
+            <label class="lbl" for="cmd-notas">Notas internas de taller</label>
+            <input type="text" id="cmd-notas" class="inp" placeholder="Horarios, indicaciones de acabado, accesos…" value="${escapeHtml(this.formNotasInternas)}" />
           </div>
-          <div>
-            <label class="lbl" for="cmd-tipo">Tipo de trabajo</label>
-            <select id="cmd-tipo" class="inp">
-              ${TIPO_OPTIONS.map((t) => `<option value="${t.value}" ${t.value === this.formTipo ? 'selected' : ''}>${t.label}</option>`).join('')}
-            </select>
+        </div>
+
+        <div class="subcard">
+          <div class="row between">
+            <h4 class="card-title">Productos de la comanda (comanda_items)</h4>
+            <button type="button" class="btn-mini" data-action="add-draft-prod">＋ Producto</button>
           </div>
-          <div class="grid-2">
-            <div>
-              <label class="lbl" for="cmd-prioridad">Prioridad</label>
-              <select id="cmd-prioridad" class="inp">
-                <option value="baja" ${this.formPrioridad === 'baja' ? 'selected' : ''}>Baja</option>
-                <option value="normal" ${this.formPrioridad === 'normal' ? 'selected' : ''}>Normal</option>
-                <option value="alta" ${this.formPrioridad === 'alta' ? 'selected' : ''}>Alta</option>
-                <option value="urgente" ${this.formPrioridad === 'urgente' ? 'selected' : ''}>Urgente</option>
-              </select>
-            </div>
-            <div>
-              <label class="lbl" for="cmd-fecha">Entrega estimada</label>
-              <input type="date" id="cmd-fecha" class="inp" value="${escapeHtml(this.formFechaEntrega)}" />
-            </div>
-          </div>
-          <div>
-            <label class="lbl" for="cmd-resumen">Resumen público (visible al cliente)</label>
-            <textarea id="cmd-resumen" class="inp textarea-sm" rows="2" placeholder="Descripción amigable para seguimiento del cliente…">${escapeHtml(this.formResumenPublico)}</textarea>
-          </div>
-          <div>
-            <label class="lbl" for="cmd-notas">Notas internas (solo equipo de taller)</label>
-            <textarea id="cmd-notas" class="inp textarea-sm" rows="2" placeholder="Detalles técnicos, accesos, horarios de montaje…">${escapeHtml(this.formNotasInternas)}</textarea>
+          <div class="draft-rows">
+            ${this.draftProducts
+              .map(
+                (row, idx) => `
+                  <div class="draft-row prod-row">
+                    <input type="text" id="draft-prod-name-${idx}" class="inp inp-sm" placeholder="Producto (ej. Cuadros MDF) *" value="${escapeHtml(row.producto)}" required />
+                    <input type="text" id="draft-prod-med-${idx}" class="inp inp-sm" placeholder="Medida (ej. 60×40 cm)" value="${escapeHtml(row.medida)}" />
+                    <input type="number" id="draft-prod-qty-${idx}" class="inp inp-sm" min="1" step="1" value="${row.cantidad}" />
+                    <input type="text" id="draft-prod-spec-${idx}" class="inp inp-sm" placeholder="Especificaciones" value="${escapeHtml(row.especificaciones)}" />
+                    <button type="button" class="cart-remove" data-action="remove-draft-prod" data-idx="${idx}" title="Quitar">✕</button>
+                  </div>
+                `,
+              )
+              .join('')}
           </div>
         </div>
 
@@ -1045,23 +1072,20 @@ export class OperationsPanelView {
 
         <div class="subcard">
           <div class="row between">
-            <h4 class="card-title">Etapas del checklist</h4>
-            <button type="button" class="btn-mini" data-action="add-draft-item">＋ Etapa</button>
+            <h4 class="card-title">Etapas y Checklist (comanda_etapas + comanda_checklist)</h4>
+            <button type="button" class="btn-mini" data-action="add-draft-etapa">＋ Etapa</button>
           </div>
           <div class="draft-rows">
-            ${this.draftItems
+            ${this.draftEtapas
               .map(
                 (row, idx) => `
-                  <div class="draft-row item-row">
-                    <input type="text" id="draft-item-title-${idx}" class="inp inp-sm" placeholder="Título etapa" value="${escapeHtml(row.titulo)}" />
-                    <select id="draft-item-role-${idx}" class="inp inp-sm">${roleOptionsHtml(row.rolCodigo)}</select>
-                    ${
-                      includeFinancials
-                        ? `<select id="draft-item-worker-${idx}" class="inp inp-sm">${workerOptionsHtml(row.trabajadorAsignadoId)}</select>`
-                        : ''
-                    }
-                    <label class="check tiny"><input type="checkbox" id="draft-item-vis-${idx}" ${row.visibleCliente ? 'checked' : ''} /> Cliente</label>
-                    <button type="button" class="cart-remove" data-action="remove-draft-item" data-idx="${idx}" title="Quitar">✕</button>
+                  <div class="draft-etapa-card">
+                    <div class="draft-row etapa-head-row">
+                      <input type="text" id="draft-etapa-name-${idx}" class="inp inp-sm" placeholder="Nombre etapa (ej. Corte Láser MDF)" value="${escapeHtml(row.nombreEtapa)}" />
+                      <select id="draft-etapa-role-${idx}" class="inp inp-sm">${roleOptionsHtml(row.rolCodigo)}</select>
+                      <button type="button" class="cart-remove" data-action="remove-draft-etapa" data-idx="${idx}" title="Quitar">✕</button>
+                    </div>
+                    <textarea id="draft-etapa-checks-${idx}" class="inp textarea-sm" rows="2" placeholder="Una tarea del checklist por línea…">${escapeHtml(row.checklistText)}</textarea>
                   </div>
                 `,
               )
@@ -1071,7 +1095,7 @@ export class OperationsPanelView {
 
         <div class="subcard">
           <div class="row between">
-            <h4 class="card-title">Enlaces Google Drive / adjuntos iniciales</h4>
+            <h4 class="card-title">Adjuntos externos (Google Drive / Dropbox)</h4>
             <button type="button" class="btn-mini" data-action="add-draft-adj">＋ Enlace</button>
           </div>
           <div class="draft-rows">
@@ -1079,12 +1103,13 @@ export class OperationsPanelView {
               .map(
                 (row, idx) => `
                   <div class="draft-row adj-row">
-                    <input type="text" id="draft-adj-name-${idx}" class="inp inp-sm" placeholder="Nombre del archivo" value="${escapeHtml(row.nombre)}" />
-                    <input type="url" id="draft-adj-url-${idx}" class="inp inp-sm" placeholder="https://drive.google.com/..." value="${escapeHtml(row.url)}" />
+                    <input type="text" id="draft-adj-name-${idx}" class="inp inp-sm" placeholder="Nombre archivo" value="${escapeHtml(row.nombreArchivo)}" />
+                    <input type="url" id="draft-adj-url-${idx}" class="inp inp-sm" placeholder="https://drive.google.com/..." value="${escapeHtml(row.urlExterna)}" />
                     <select id="draft-adj-type-${idx}" class="inp inp-sm">
-                      ${ADJUNTO_TIPOS.map((t) => `<option value="${t.value}" ${t.value === row.tipo ? 'selected' : ''}>${t.label}</option>`).join('')}
+                      <option value="diseno" ${row.tipo === 'diseno' ? 'selected' : ''}>Diseño</option>
+                      <option value="referencia" ${row.tipo === 'referencia' ? 'selected' : ''}>Referencia</option>
+                      <option value="comprobante" ${row.tipo === 'comprobante' ? 'selected' : ''}>Comprobante</option>
                     </select>
-                    <label class="check tiny"><input type="checkbox" id="draft-adj-vis-${idx}" ${row.visibleCliente ? 'checked' : ''} /> Cliente</label>
                     <button type="button" class="cart-remove" data-action="remove-draft-adj" data-idx="${idx}" title="Quitar">✕</button>
                   </div>
                 `,
@@ -1101,43 +1126,41 @@ export class OperationsPanelView {
     `;
   }
 
-  private renderAdminAudit(state: OperationsState): string {
-    const selectedId = state.auditoriaComandaId ?? state.selectedComandaId ?? state.comandas[0]?.id ?? '';
+  private renderAdminSesiones(state: OperationsState): string {
     return `
       <div class="card">
         <div class="row between wrap">
           <div>
-            <h3 class="card-title big-title">Historial de auditoría (auditoria_comandas)</h3>
-            <p class="muted small">Trazabilidad cronológica inmutable de cambios de estado, creación y adjuntos.</p>
+            <h3 class="card-title big-title">Registro de sesiones (sesiones_empleados)</h3>
+            <p class="muted small">Control de ingresos, cierres y sesiones activas del equipo.</p>
           </div>
-          <select id="audit-comanda-select" class="inp inp-sm">
-            ${state.comandas
-              .map(
-                (c) =>
-                  `<option value="${escapeHtml(c.id)}" ${c.id === selectedId ? 'selected' : ''}>${escapeHtml(c.codigo)} — ${escapeHtml(c.titulo)}</option>`,
-              )
-              .join('')}
-          </select>
+          <button type="button" class="btn btn-ghost btn-sm" data-action="refresh-sesiones">↻ Actualizar sesiones</button>
         </div>
         <div class="table-wrap">
           <table class="data-table">
             <thead>
-              <tr><th>Fecha</th><th>Actor</th><th>Rol</th><th>Acción</th><th>Transición</th><th>Detalle</th></tr>
+              <tr><th>Empleado</th><th>Usuario</th><th>Rol</th><th>Login</th><th>Logout</th><th>Estado</th></tr>
             </thead>
             <tbody>
               ${
-                state.auditoria.length === 0
-                  ? `<tr><td colspan="6" class="muted small">Sin registros de auditoría para esta comanda.</td></tr>`
-                  : state.auditoria
+                state.sesiones.length === 0
+                  ? `<tr><td colspan="6" class="muted small">Sin sesiones registradas todavía.</td></tr>`
+                  : state.sesiones
                       .map(
-                        (a) => `
+                        (s) => `
                           <tr>
-                            <td class="tiny">${escapeHtml(formatDateTime(a.creadoEn))}</td>
-                            <td class="small"><b>${escapeHtml(a.actorNombre || 'Sistema')}</b></td>
-                            <td><span class="badge badge-sky">${escapeHtml(a.actorRolCodigo)}</span></td>
-                            <td class="small">${escapeHtml(a.accion)}</td>
-                            <td class="tiny">${a.estadoAnterior || a.estadoNuevo ? `${escapeHtml(a.estadoAnterior || '—')} → <b class="accent">${escapeHtml(a.estadoNuevo || '—')}</b>` : '—'}</td>
-                            <td class="small muted">${escapeHtml(a.detalle || '—')}</td>
+                            <td><b>${escapeHtml(s.empleadoNombre)}</b></td>
+                            <td class="small accent">@${escapeHtml(s.empleadoUsuario)}</td>
+                            <td><span class="badge ${s.rolCodigo === 'corte_laser' ? 'badge-laser' : 'badge-sky'}">${escapeHtml(s.rolNombre)}</span></td>
+                            <td class="tiny">${escapeHtml(formatDateTime(s.loginAt))}</td>
+                            <td class="tiny muted">${s.logoutAt ? escapeHtml(formatDateTime(s.logoutAt)) : '—'}</td>
+                            <td>
+                              ${
+                                s.activa
+                                  ? `<span class="badge badge-online">● Activa</span>`
+                                  : `<span class="badge badge-muted">Cerrada</span>`
+                              }
+                            </td>
                           </tr>
                         `,
                       )
@@ -1157,34 +1180,34 @@ export class OperationsPanelView {
 
     return `
       <div class="card">
-        <h3 class="card-title big-title">Gestión de trabajadores y roles</h3>
+        <h3 class="card-title big-title">Gestión de empleados y 10 roles (incluye Corte Láser)</h3>
         <div class="table-wrap">
           <table class="data-table">
             <thead>
-              <tr><th>Nombre</th><th>Usuario</th><th>Correo</th><th>Rol</th><th>Estado</th><th>Acciones</th></tr>
+              <tr><th>Nombre</th><th>Usuario</th><th>Rol</th><th>Alta</th><th>Estado</th><th>Acciones</th></tr>
             </thead>
             <tbody>
-              ${state.trabajadores
+              ${state.empleados
                 .map(
-                  (w) => `
+                  (emp) => `
                     <tr>
-                      <td><b>${escapeHtml(w.nombre)}</b></td>
-                      <td class="small accent">${escapeHtml(w.usuario)}</td>
-                      <td class="tiny muted">${escapeHtml(w.email)}</td>
+                      <td><b>${escapeHtml(emp.nombre)}</b></td>
+                      <td class="small accent">@${escapeHtml(emp.usuario)}</td>
                       <td>
-                        <select class="inp inp-xs" data-action-change="worker-role" data-id="${escapeHtml(w.id)}">
+                        <select class="inp inp-xs" data-action-change="empleado-role" data-id="${emp.id}">
                           ${state.roles
                             .map(
                               (r) =>
-                                `<option value="${escapeHtml(r.codigo)}" ${r.codigo === w.rolCodigo ? 'selected' : ''}>${escapeHtml(r.nombre)}</option>`,
+                                `<option value="${escapeHtml(r.codigo)}" ${r.codigo === emp.rolCodigo ? 'selected' : ''}>${escapeHtml(r.nombre)}</option>`,
                             )
                             .join('')}
                         </select>
                       </td>
-                      <td><span class="badge ${w.activo ? 'badge-good' : 'badge-danger'}">${w.activo ? 'Activo' : 'Inactivo'}</span></td>
+                      <td class="tiny muted">${escapeHtml(formatDateTime(emp.createdAt))}</td>
+                      <td><span class="badge ${emp.activo ? 'badge-good' : 'badge-danger'}">${emp.activo ? 'Activo' : 'Inactivo'}</span></td>
                       <td>
-                        <button type="button" class="btn-mini" data-action="toggle-worker-active" data-id="${escapeHtml(w.id)}" data-active="${w.activo ? '0' : '1'}">
-                          ${w.activo ? 'Desactivar' : 'Activar'}
+                        <button type="button" class="btn-mini" data-action="toggle-empleado-active" data-id="${emp.id}" data-active="${emp.activo ? '0' : '1'}">
+                          ${emp.activo ? 'Desactivar' : 'Activar'}
                         </button>
                       </td>
                     </tr>
@@ -1196,15 +1219,14 @@ export class OperationsPanelView {
         </div>
       </div>
 
-      <form id="create-worker-form" class="card">
-        <h4 class="card-title">Registrar nuevo trabajador</h4>
+      <form id="create-empleado-form" class="card">
+        <h4 class="card-title">Registrar nuevo empleado</h4>
         <div class="grid-3">
-          <div><label class="lbl">Nombre completo *</label><input type="text" id="nw-nombre" class="inp" required /></div>
-          <div><label class="lbl">Usuario *</label><input type="text" id="nw-usuario" class="inp" required /></div>
-          <div><label class="lbl">Correo *</label><input type="email" id="nw-email" class="inp" required /></div>
-          <div><label class="lbl">Contraseña *</label><input type="password" id="nw-password" class="inp" minlength="6" required /></div>
-          <div><label class="lbl">Rol *</label><select id="nw-rol" class="inp">${rolesOptions}</select></div>
-          <div class="align-end"><button type="submit" class="btn btn-primary full">＋ Crear trabajador</button></div>
+          <div><label class="lbl">Nombre completo *</label><input type="text" id="ne-nombre" class="inp" required /></div>
+          <div><label class="lbl">Usuario *</label><input type="text" id="ne-usuario" class="inp" required /></div>
+          <div><label class="lbl">Contraseña *</label><input type="password" id="ne-password" class="inp" minlength="6" required /></div>
+          <div><label class="lbl">Rol *</label><select id="ne-rol" class="inp">${rolesOptions}</select></div>
+          <div class="align-end span-2"><button type="submit" class="btn btn-primary full">＋ Crear empleado</button></div>
         </div>
       </form>
     `;
@@ -1218,27 +1240,25 @@ export class OperationsPanelView {
           <div>
             <div class="row wrap">
               <h3 class="card-title big-title">Catálogo de Materiales (${state.backendMode === 'api' ? 'SQLite Live' : 'Demo localStorage'})</h3>
-              <span class="badge badge-sky">Precios vigentes</span>
+              <span class="badge badge-sky">costo_unitario_actual</span>
             </div>
             <p class="muted small">
-              Cambiar el precio vigente de un material <strong>NO altera</strong> los snapshots históricos de costos ya guardados en comandas anteriores.
+              Actualizar <code>costo_unitario_actual</code> <strong>NO altera</strong> el <code>costo_unitario_snapshot</code> guardado en comandas históricas.
             </p>
           </div>
         </div>
 
         <form id="create-material-form" class="inline-form mat-create-form">
-          <input type="text" id="nm-codigo" class="inp inp-sm upper" placeholder="Código (ej. MAT-ACRILICO-5)" required />
-          <input type="text" id="nm-nombre" class="inp inp-sm" placeholder="Nombre del material" required />
-          <input type="text" id="nm-categoria" class="inp inp-sm" placeholder="Categoría (ej. laminas)" required />
-          <input type="text" id="nm-unidad" class="inp inp-sm" placeholder="Unidad (m2, m, und)" required />
-          <input type="number" id="nm-costo" class="inp inp-sm" min="0" step="0.01" placeholder="USD" required />
+          <input type="text" id="nm-nombre" class="inp inp-sm" placeholder="Nombre del material *" required />
+          <input type="text" id="nm-unidad" class="inp inp-sm" placeholder="Unidad (m2, m, lamina, und) *" required />
+          <input type="number" id="nm-costo" class="inp inp-sm" min="0" step="0.01" placeholder="Costo actual USD *" required />
           <button type="submit" class="btn btn-primary btn-sm">＋ Agregar</button>
         </form>
 
         <div class="table-wrap">
           <table class="data-table">
             <thead>
-              <tr><th>Código</th><th>Material</th><th>Categoría</th><th>Unidad</th><th>Costo unit. USD</th><th>Estado</th><th>Acción</th></tr>
+              <tr><th>ID</th><th>Material</th><th>Unidad</th><th>Costo unit. actual</th><th>Estado</th><th>Acción</th></tr>
             </thead>
             <tbody>
               ${state.materiales
@@ -1247,19 +1267,18 @@ export class OperationsPanelView {
                   if (editing) {
                     return `
                       <tr>
-                        <td class="small accent">${escapeHtml(m.codigo)}</td>
-                        <td><input type="text" id="em-nombre-${escapeHtml(m.id)}" class="inp inp-xs" value="${escapeHtml(m.nombre)}" /></td>
-                        <td><input type="text" id="em-cat-${escapeHtml(m.id)}" class="inp inp-xs" value="${escapeHtml(m.categoria)}" /></td>
-                        <td><input type="text" id="em-unidad-${escapeHtml(m.id)}" class="inp inp-xs" value="${escapeHtml(m.unidad)}" /></td>
-                        <td><input type="number" id="em-costo-${escapeHtml(m.id)}" class="inp inp-xs" min="0" step="0.01" value="${m.costoUnitarioUsd ?? 0}" /></td>
+                        <td class="tiny muted">#${m.id}</td>
+                        <td><input type="text" id="em-nombre-${m.id}" class="inp inp-xs" value="${escapeHtml(m.nombre)}" /></td>
+                        <td><input type="text" id="em-unidad-${m.id}" class="inp inp-xs" value="${escapeHtml(m.unidad)}" /></td>
+                        <td><input type="number" id="em-costo-${m.id}" class="inp inp-xs" min="0" step="0.01" value="${m.costoUnitarioActual ?? 0}" /></td>
                         <td>
-                          <select id="em-activo-${escapeHtml(m.id)}" class="inp inp-xs">
+                          <select id="em-activo-${m.id}" class="inp inp-xs">
                             <option value="1" ${m.activo ? 'selected' : ''}>Activo</option>
                             <option value="0" ${!m.activo ? 'selected' : ''}>Inactivo</option>
                           </select>
                         </td>
                         <td class="row">
-                          <button type="button" class="btn-mini is-active" data-action="save-material" data-id="${escapeHtml(m.id)}">Guardar</button>
+                          <button type="button" class="btn-mini is-active" data-action="save-material" data-id="${m.id}">Guardar</button>
                           <button type="button" class="btn-mini" data-action="cancel-material-edit">Cancelar</button>
                         </td>
                       </tr>
@@ -1267,13 +1286,12 @@ export class OperationsPanelView {
                   }
                   return `
                     <tr>
-                      <td class="small accent">${escapeHtml(m.codigo)}</td>
+                      <td class="tiny muted">#${m.id}</td>
                       <td><b>${escapeHtml(m.nombre)}</b></td>
-                      <td class="tiny muted">${escapeHtml(m.categoria)}</td>
                       <td class="small">${escapeHtml(m.unidad)}</td>
-                      <td><b class="good">${formatUSD(m.costoUnitarioUsd ?? 0)}</b></td>
+                      <td><b class="good">${formatUSD(m.costoUnitarioActual ?? 0)}</b></td>
                       <td><span class="badge ${m.activo ? 'badge-good' : 'badge-muted'}">${m.activo ? 'Activo' : 'Inactivo'}</span></td>
-                      <td><button type="button" class="btn-mini" data-action="edit-material" data-id="${escapeHtml(m.id)}">Editar precio</button></td>
+                      <td><button type="button" class="btn-mini" data-action="edit-material" data-id="${m.id}">Editar precio</button></td>
                     </tr>
                   `;
                 })
@@ -1288,10 +1306,9 @@ export class OperationsPanelView {
   private filterComandas(state: OperationsState): OperationsState['comandas'] {
     const q = state.searchQuery.trim().toLowerCase();
     return state.comandas.filter((c) => {
-      if (state.statusFilter !== 'todas' && c.estado !== state.statusFilter) return false;
-      if (state.priorityFilter !== 'todas' && c.prioridad !== state.priorityFilter) return false;
+      if (state.estadoFilter !== 'todas' && c.estadoGeneral !== state.estadoFilter) return false;
       if (q) {
-        const hay = `${c.codigo} ${c.titulo} ${c.clienteNombre} ${c.proyectoNombre}`.toLowerCase();
+        const hay = `${c.codigoComanda} ${c.clienteNombre} ${c.proyectoNombre} ${c.itemsResumen}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;

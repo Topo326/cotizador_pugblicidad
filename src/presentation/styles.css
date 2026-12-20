@@ -2458,3 +2458,218 @@ body {
     padding: 18px;
   }
 }
+
+/* ==================== ERD 12 TABLAS: ITEMS, ETAPAS, CHECKLIST & SESIONES ==================== */
+.kpi-6 {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+}
+
+.badge-online {
+  background: rgba(16, 185, 129, 0.2);
+  border-color: rgba(52, 211, 153, 0.6);
+  color: var(--good);
+}
+
+.badge-laser {
+  background: rgba(255, 107, 0, 0.16);
+  border-color: rgba(255, 133, 51, 0.55);
+  color: var(--accent-light);
+}
+
+.danger-text {
+  color: var(--danger);
+  font-weight: 700;
+}
+
+.product-items-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.product-item-card {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 12px;
+}
+
+.public-checks {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.public-checks li {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  font-size: 11px;
+  color: var(--text-soft);
+}
+
+.public-checks li.is-done {
+  color: var(--good);
+}
+
+.public-checks .ck-mark {
+  font-weight: 900;
+  width: 12px;
+  flex-shrink: 0;
+}
+
+.public-checks .ck-time {
+  margin-left: auto;
+  white-space: nowrap;
+}
+
+.etapas-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.etapa-card {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.etapa-card.is-my-role {
+  border-color: rgba(255, 107, 0, 0.65);
+  box-shadow: 0 0 0 1px rgba(255, 107, 0, 0.18);
+}
+
+.etapa-card.is-done {
+  border-color: rgba(52, 211, 153, 0.45);
+  background: rgba(16, 185, 129, 0.06);
+}
+
+.etapa-card.is-progress {
+  border-color: rgba(255, 107, 0, 0.5);
+  background: rgba(255, 107, 0, 0.05);
+}
+
+.checklist-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.checklist-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 8px 10px;
+  border-radius: 9px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.checklist-row:hover:not(.is-locked) {
+  border-color: rgba(255, 107, 0, 0.55);
+}
+
+.checklist-row input[type='checkbox'] {
+  accent-color: var(--accent);
+  width: 16px;
+  height: 16px;
+  margin-top: 2px;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.checklist-row.is-checked {
+  border-color: rgba(52, 211, 153, 0.4);
+  background: rgba(16, 185, 129, 0.08);
+}
+
+.checklist-row.is-locked {
+  opacity: 0.72;
+  cursor: not-allowed;
+}
+
+.checklist-row.is-locked input[type='checkbox'] {
+  cursor: not-allowed;
+}
+
+.checklist-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.checklist-desc {
+  font-size: 12px;
+  font-weight: 600;
+  color: #fff;
+}
+
+.checklist-row.is-checked .checklist-desc {
+  color: #6ee7b7;
+  text-decoration: line-through;
+}
+
+.checklist-meta {
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--good);
+}
+
+.notes-box {
+  border-color: rgba(255, 107, 0, 0.4);
+  background: rgba(255, 107, 0, 0.06);
+}
+
+.draft-row.prod-row {
+  grid-template-columns: minmax(150px, 1.4fr) minmax(110px, 0.9fr) 72px minmax(150px, 1.5fr) auto;
+}
+
+.draft-etapa-card {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.draft-row.etapa-head-row {
+  grid-template-columns: minmax(160px, 1.6fr) minmax(140px, 1fr) auto;
+}
+
+.draft-row.adj-row {
+  grid-template-columns: minmax(140px, 1fr) minmax(180px, 1.6fr) 130px auto;
+}
+
+@media (max-width: 1240px) {
+  .kpi-6 {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 860px) {
+  .kpi-6,
+  .product-items-grid {
+    grid-template-columns: 1fr;
+  }
+  .draft-row.prod-row,
+  .draft-row.etapa-head-row {
+    grid-template-columns: 1fr;
+  }
+}

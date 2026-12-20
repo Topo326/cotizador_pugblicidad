@@ -2,43 +2,44 @@ import type {
   AddComandaAttachment,
   CreateCliente,
   CreateComanda,
+  CreateEmpleado,
   CreateProyecto,
   GetComandaDetail,
   GetProgressMetrics,
   ListCatalog,
-  ListComandaAudit,
   ListComandas,
+  ListSesiones,
   LoginUser,
   LogoutUser,
   LookupPublicComanda,
   RestoreSession,
   SaveMaterial,
-  SaveTrabajador,
-  UpdateComandaItemStatus,
+  ToggleChecklistItem,
+  UpdateComandaEstado,
+  UpdateEmpleado,
 } from '../../application/use-cases/operations';
 import type { OperationsBackendMode } from '../../application/ports/operations';
 import type {
-  AuditoriaRecord,
   AuthUser,
   ClienteRecord,
   ComandaDetail,
+  ComandaEstadoGeneral,
   ComandaSummary,
-  ComandaTipoTrabajo,
   CreateAdjuntoInput,
   CreateClienteInput,
   CreateComandaInput,
+  CreateEmpleadoInput,
   CreateMaterialInput,
   CreateProyectoInput,
-  CreateTrabajadorInput,
-  ItemStatus,
+  EmpleadoSummary,
   MaterialRecord,
   ProgressMetrics,
   ProyectoRecord,
   PublicComandaView,
   RoleInfo,
+  SesionEmpleadoRecord,
+  UpdateEmpleadoInput,
   UpdateMaterialInput,
-  UpdateTrabajadorInput,
-  WorkerSummary,
 } from '../../domain/model/operations';
 import { createDefaultSignSpec, normalizeSignSpec, type SignSpec } from '../../domain/model/SignSpec';
 import { ApiError } from '../../infrastructure/http/ApiClient';
@@ -54,17 +55,18 @@ export type PageId =
   | 'taller'
   | 'costos';
 
-export type OperationsSubTab = 'resumen' | 'comandas' | 'crear' | 'auditoria' | 'equipo';
+export type OperationsSubTab = 'resumen' | 'comandas' | 'crear' | 'sesiones' | 'equipo';
 
-export interface QuotePrefillPayload {
-  titulo: string;
-  tipoTrabajo: ComandaTipoTrabajo;
-  clientName: string;
+export interface PendingSignSpecPayload {
+  producto: string;
+  medida: string;
+  cantidad: number;
+  especificaciones: string;
   especificacion3dJson: string;
-  costoDirectoUsd: number;
   margenPct: number;
   precioVentaUsd: number;
-  resumenPublico: string;
+  clientName: string;
+  notasInternas: string;
 }
 
 export interface OperationsState {
@@ -80,31 +82,28 @@ export interface OperationsState {
   publicComanda: PublicComandaView | null;
   clientReadonlyMode: boolean;
 
-  tallerActiveComanda: { id: string; codigo: string; titulo: string } | null;
+  tallerActiveComanda: { id: number; codigoComanda: string; resumen: string } | null;
   tallerReturnPage: PageId | null;
 
   opsSubTab: OperationsSubTab;
   opsLoading: boolean;
   opsError: string | null;
   comandas: ComandaSummary[];
-  selectedComandaId: string | null;
+  selectedComandaId: number | null;
   selectedComanda: ComandaDetail | null;
-  auditoriaComandaId: string | null;
-  auditoria: AuditoriaRecord[];
+  sesiones: SesionEmpleadoRecord[];
   metrics: ProgressMetrics | null;
   roles: RoleInfo[];
   clientes: ClienteRecord[];
   proyectos: ProyectoRecord[];
   materiales: MaterialRecord[];
-  trabajadores: WorkerSummary[];
+  empleados: EmpleadoSummary[];
 
-  statusFilter: string;
-  priorityFilter: string;
+  estadoFilter: string;
   searchQuery: string;
   showOperativeCreator: boolean;
-  prefillFromQuote: QuotePrefillPayload | null;
-  costsSubTab: 'local' | 'sqlite';
-  editingMaterialId: string | null;
+  pendingSignSpec: PendingSignSpecPayload | null;
+  editingMaterialId: number | null;
 }
 
 export interface OperationsUseCases {
@@ -115,15 +114,17 @@ export interface OperationsUseCases {
   listComandas: ListComandas;
   getComandaDetail: GetComandaDetail;
   createComanda: CreateComanda;
-  updateItemStatus: UpdateComandaItemStatus;
+  updateComandaEstado: UpdateComandaEstado;
+  toggleChecklistItem: ToggleChecklistItem;
   addAdjunto: AddComandaAttachment;
-  listAuditoria: ListComandaAudit;
   getProgressMetrics: GetProgressMetrics;
   listCatalog: ListCatalog;
+  createEmpleado: CreateEmpleado;
+  updateEmpleado: UpdateEmpleado;
+  listSesiones: ListSesiones;
   createCliente: CreateCliente;
   createProyecto: CreateProyecto;
   saveMaterial: SaveMaterial;
-  saveTrabajador: SaveTrabajador;
 }
 
 type OpsListener = (state: OperationsState) => void;
@@ -162,8 +163,8 @@ function errorMessageOf(err: unknown, fallback: string): string {
 
 /**
  * Estado reactivo independiente para autenticación, seguimiento público,
- * bandeja operativa por rol, tablero administrador y catálogos SQLite/Demo.
- * Mantiene `AppStore.ts` 100% intacto y compatible con tests existentes.
+ * bandeja operativa por rol, tablero administrador (ERD 12 tablas / 10 roles),
+ * sesiones y catálogos. Mantiene `AppStore.ts` 100% intacto.
  */
 export class OperationsStore {
   private state: OperationsState;
@@ -196,21 +197,18 @@ export class OperationsStore {
       comandas: [],
       selectedComandaId: null,
       selectedComanda: null,
-      auditoriaComandaId: null,
-      auditoria: [],
+      sesiones: [],
       metrics: null,
       roles: [],
       clientes: [],
       proyectos: [],
       materiales: [],
-      trabajadores: [],
+      empleados: [],
 
-      statusFilter: 'todas',
-      priorityFilter: 'todas',
+      estadoFilter: 'todas',
       searchQuery: '',
       showOperativeCreator: false,
-      prefillFromQuote: null,
-      costsSubTab: 'local',
+      pendingSignSpec: null,
       editingMaterialId: null,
     };
   }
@@ -248,7 +246,7 @@ export class OperationsStore {
         selectedComanda: null,
         selectedComandaId: null,
         metrics: null,
-        auditoria: [],
+        sesiones: [],
         clientReadonlyMode: false,
         tallerActiveComanda: null,
       });
@@ -261,7 +259,6 @@ export class OperationsStore {
   setPage(page: PageId): void {
     const user = this.state.user;
 
-    // Guardas estrictas de navegación según espacio/rol
     if (page === 'cotizador' || page === 'costos') {
       if (!user?.esAdmin) {
         this.notify('Esta sección está restringida al Administrador.', 'error');
@@ -274,11 +271,7 @@ export class OperationsStore {
       this.commit({ page: user ? 'operaciones' : 'consulta' });
       return;
     }
-    if (page === 'taller' && !user) {
-      this.commit({ page: 'login' });
-      return;
-    }
-    if (page === 'operaciones' && !user) {
+    if ((page === 'taller' || page === 'operaciones') && !user) {
       this.commit({ page: 'login' });
       return;
     }
@@ -287,29 +280,20 @@ export class OperationsStore {
     if (page !== 'cliente' && this.state.clientReadonlyMode) {
       patch.clientReadonlyMode = false;
     }
-    if (page === 'cotizador' || page === 'operaciones') {
-      if (page === 'operaciones') {
-        patch.tallerReturnPage = null;
-      }
+    if (page === 'operaciones') {
+      patch.tallerReturnPage = null;
     }
     this.commit(patch);
   }
 
   setOpsSubTab(opsSubTab: OperationsSubTab): void {
     this.commit({ opsSubTab, opsError: null });
-    if (opsSubTab === 'auditoria' && this.state.user?.esAdmin) {
-      const targetId = this.state.auditoriaComandaId ?? this.state.selectedComandaId ?? this.state.comandas[0]?.id ?? null;
-      if (targetId) {
-        void this.loadAuditoria(targetId);
-      }
+    if (opsSubTab === 'sesiones' && this.state.user?.esAdmin) {
+      void this.loadSesiones();
     }
   }
 
-  setCostsSubTab(costsSubTab: 'local' | 'sqlite'): void {
-    this.commit({ costsSubTab });
-  }
-
-  setFilters(patch: Partial<Pick<OperationsState, 'statusFilter' | 'priorityFilter' | 'searchQuery'>>): void {
+  setFilters(patch: Partial<Pick<OperationsState, 'estadoFilter' | 'searchQuery'>>): void {
     this.commit(patch);
   }
 
@@ -317,11 +301,11 @@ export class OperationsStore {
     this.commit({ showOperativeCreator: show });
   }
 
-  setEditingMaterialId(id: string | null): void {
+  setEditingMaterialId(id: number | null): void {
     this.commit({ editingMaterialId: id });
   }
 
-  openCreateFromQuote(payload: QuotePrefillPayload): void {
+  openCreateFromQuote(payload: PendingSignSpecPayload): void {
     if (!this.state.user?.esAdmin) {
       this.notify('Solo el administrador puede crear comandas desde el Cotizador 3D.', 'error');
       return;
@@ -329,14 +313,14 @@ export class OperationsStore {
     this.commit({
       page: 'operaciones',
       opsSubTab: 'crear',
-      prefillFromQuote: payload,
+      pendingSignSpec: payload,
       opsError: null,
     });
     void this.refreshOperationsData();
   }
 
-  clearQuotePrefill(): void {
-    this.commit({ prefillFromQuote: null });
+  clearPendingSignSpec(): void {
+    this.commit({ pendingSignSpec: null });
   }
 
   enterPublic3D(): void {
@@ -348,7 +332,7 @@ export class OperationsStore {
     this.commit({ clientReadonlyMode: false, page: 'consulta' });
   }
 
-  enterTallerForComanda(comanda: { id: string; codigo: string; titulo: string }): void {
+  enterTallerForComanda(comanda: { id: number; codigoComanda: string; resumen: string }): void {
     this.commit({
       tallerActiveComanda: comanda,
       tallerReturnPage: this.state.page,
@@ -359,14 +343,6 @@ export class OperationsStore {
   exitTallerToOrigin(): void {
     const dest = this.state.tallerReturnPage ?? 'operaciones';
     this.commit({ page: dest, tallerReturnPage: null });
-  }
-
-  clearPublicLookup(): void {
-    this.commit({ publicComanda: null, publicError: null, publicCodigo: '' });
-  }
-
-  setPublicCodigo(codigo: string): void {
-    this.commit({ publicCodigo: codigo });
   }
 
   async restoreSession(): Promise<void> {
@@ -418,7 +394,7 @@ export class OperationsStore {
     try {
       await this.uc.logoutUser.execute();
     } catch {
-      // Ignore logout network error; local token is cleared in use case finally
+      // Token cleared in use-case finally
     }
     this.commit({
       user: null,
@@ -428,18 +404,17 @@ export class OperationsStore {
       comandas: [],
       selectedComanda: null,
       selectedComandaId: null,
-      auditoria: [],
-      auditoriaComandaId: null,
+      sesiones: [],
       metrics: null,
       roles: [],
       clientes: [],
       proyectos: [],
       materiales: [],
-      trabajadores: [],
+      empleados: [],
       tallerActiveComanda: null,
       tallerReturnPage: null,
       clientReadonlyMode: false,
-      prefillFromQuote: null,
+      pendingSignSpec: null,
       showOperativeCreator: false,
       editingMaterialId: null,
     });
@@ -449,10 +424,18 @@ export class OperationsStore {
   async lookupComanda(rawCodigo: string): Promise<void> {
     const codigo = rawCodigo.trim().toUpperCase();
     if (!codigo) {
-      this.commit({ publicError: 'Escribe el número de comanda (ej. CMD-2026-0001).', publicComanda: null });
+      this.commit({
+        publicError: 'Escribe el número de comanda (ej. CMD-2026-0001).',
+        publicComanda: null,
+      });
       return;
     }
-    this.commit({ publicCodigo: codigo, publicLoading: true, publicError: null, publicComanda: null });
+    this.commit({
+      publicCodigo: codigo,
+      publicLoading: true,
+      publicError: null,
+      publicComanda: null,
+    });
     try {
       const view = await this.uc.lookupPublicComanda.execute(codigo);
       this.commit({ publicLoading: false, publicComanda: view, publicError: null });
@@ -471,10 +454,11 @@ export class OperationsStore {
     this.commit({ opsLoading: true, opsError: null });
     try {
       const canLoadCatalog = user.esAdmin || user.puedeCrearComandas;
-      const [comandas, metrics, catalog] = await Promise.all([
+      const [comandas, metrics, catalog, sesiones] = await Promise.all([
         this.uc.listComandas.execute(),
         user.esAdmin ? this.uc.getProgressMetrics.execute() : Promise.resolve(null),
         canLoadCatalog ? this.uc.listCatalog.execute(user.esAdmin) : Promise.resolve(null),
+        user.esAdmin ? this.uc.listSesiones.execute(50) : Promise.resolve([]),
       ]);
 
       const nextSelectedId =
@@ -483,7 +467,7 @@ export class OperationsStore {
           : comandas[0]?.id ?? null;
 
       let selectedComanda: ComandaDetail | null = null;
-      if (nextSelectedId) {
+      if (nextSelectedId !== null) {
         selectedComanda = await this.uc.getComandaDetail.execute(nextSelectedId);
       }
 
@@ -493,79 +477,103 @@ export class OperationsStore {
         selectedComandaId: nextSelectedId,
         selectedComanda,
         metrics,
+        sesiones,
       };
       if (catalog) {
         patch.roles = catalog.roles;
         patch.clientes = catalog.clientes;
         patch.proyectos = catalog.proyectos;
         patch.materiales = catalog.materiales;
-        if (catalog.trabajadores) patch.trabajadores = catalog.trabajadores;
+        if (catalog.empleados) patch.empleados = catalog.empleados;
       }
       this.commit(patch);
-
-      if (user.esAdmin && this.state.opsSubTab === 'auditoria') {
-        const targetAuditId = this.state.auditoriaComandaId ?? nextSelectedId;
-        if (targetAuditId) {
-          await this.loadAuditoria(targetAuditId);
-        }
-      }
     } catch (err) {
       if (this.handleUnauthorized(err)) return;
-      this.commit({ opsLoading: false, opsError: errorMessageOf(err, 'No se pudieron cargar los datos operativos.') });
+      this.commit({
+        opsLoading: false,
+        opsError: errorMessageOf(err, 'No se pudieron cargar los datos operativos.'),
+      });
     }
   }
 
-  async selectComanda(id: string): Promise<void> {
-    if (!id) return;
+  async selectComanda(id: number): Promise<void> {
     this.commit({ selectedComandaId: id, opsLoading: true, opsError: null });
     try {
       const detail = await this.uc.getComandaDetail.execute(id);
       this.commit({ selectedComanda: detail, opsLoading: false });
-      if (this.state.user?.esAdmin && this.state.opsSubTab === 'auditoria') {
-        await this.loadAuditoria(id);
-      }
     } catch (err) {
       if (this.handleUnauthorized(err)) return;
-      this.commit({ opsLoading: false, opsError: errorMessageOf(err, 'No se pudo cargar el detalle de la comanda.') });
+      this.commit({
+        opsLoading: false,
+        opsError: errorMessageOf(err, 'No se pudo cargar el detalle de la comanda.'),
+      });
     }
   }
 
-  async loadAuditoria(comandaId: string): Promise<void> {
+  async loadSesiones(limit = 50): Promise<void> {
     if (!this.state.user?.esAdmin) return;
-    this.commit({ auditoriaComandaId: comandaId, opsLoading: true });
+    this.commit({ opsLoading: true });
     try {
-      const auditoria = await this.uc.listAuditoria.execute(comandaId);
-      this.commit({ auditoria, opsLoading: false });
+      const sesiones = await this.uc.listSesiones.execute(limit);
+      this.commit({ sesiones, opsLoading: false });
     } catch (err) {
       if (this.handleUnauthorized(err)) return;
-      this.commit({ opsLoading: false, opsError: errorMessageOf(err, 'No se pudo cargar la auditoría.') });
+      this.commit({
+        opsLoading: false,
+        opsError: errorMessageOf(err, 'No se pudieron cargar las sesiones.'),
+      });
     }
   }
 
-  async updateItemStatus(comandaId: string, itemId: string, estado: ItemStatus, nota?: string): Promise<void> {
+  async toggleChecklistItem(comandaId: number, checkId: number, completado: boolean): Promise<void> {
     try {
-      const updated = await this.uc.updateItemStatus.execute(comandaId, itemId, estado, nota);
+      const updated = await this.uc.toggleChecklistItem.execute(comandaId, checkId, completado);
       const comandas = await this.uc.listComandas.execute();
-      const metrics = this.state.user?.esAdmin ? await this.uc.getProgressMetrics.execute() : this.state.metrics;
+      const metrics = this.state.user?.esAdmin
+        ? await this.uc.getProgressMetrics.execute()
+        : this.state.metrics;
       this.commit({
         selectedComanda: updated,
         selectedComandaId: updated.id,
         comandas,
         metrics,
       });
-      this.notify(`Etapa actualizada a "${estado.replace('_', ' ')}".`, 'success');
+      this.notify(
+        completado ? 'Tarea marcada como completada.' : 'Tarea reabierta como pendiente.',
+        'success',
+      );
     } catch (err) {
       if (this.handleUnauthorized(err)) return;
-      this.notify(errorMessageOf(err, 'No se pudo actualizar la etapa.'), 'error');
+      this.notify(errorMessageOf(err, 'No se pudo actualizar la tarea del checklist.'), 'error');
     }
   }
 
-  async addAdjunto(comandaId: string, input: CreateAdjuntoInput): Promise<boolean> {
+  async updateComandaEstado(comandaId: number, estadoGeneral: ComandaEstadoGeneral): Promise<void> {
+    try {
+      const updated = await this.uc.updateComandaEstado.execute(comandaId, estadoGeneral);
+      const comandas = await this.uc.listComandas.execute();
+      const metrics = this.state.user?.esAdmin
+        ? await this.uc.getProgressMetrics.execute()
+        : this.state.metrics;
+      this.commit({
+        selectedComanda: updated,
+        selectedComandaId: updated.id,
+        comandas,
+        metrics,
+      });
+      this.notify(`Estado de ${updated.codigoComanda} actualizado a "${estadoGeneral.replace('_', ' ')}".`, 'success');
+    } catch (err) {
+      if (this.handleUnauthorized(err)) return;
+      this.notify(errorMessageOf(err, 'No se pudo actualizar el estado de la comanda.'), 'error');
+    }
+  }
+
+  async addAdjunto(comandaId: number, input: CreateAdjuntoInput): Promise<boolean> {
     try {
       await this.uc.addAdjunto.execute(comandaId, input);
       const updated = await this.uc.getComandaDetail.execute(comandaId);
       this.commit({ selectedComanda: updated });
-      this.notify('Enlace adjunto agregado correctamente.', 'success');
+      this.notify('Archivo adjunto agregado correctamente.', 'success');
       return true;
     } catch (err) {
       if (this.handleUnauthorized(err)) return false;
@@ -612,9 +620,9 @@ export class OperationsStore {
         metrics,
         opsSubTab: 'comandas',
         showOperativeCreator: false,
-        prefillFromQuote: null,
+        pendingSignSpec: null,
       });
-      this.notify(`Comanda ${created.codigo} creada con éxito.`, 'success');
+      this.notify(`Comanda ${created.codigoComanda} creada con éxito.`, 'success');
       return created;
     } catch (err) {
       if (this.handleUnauthorized(err)) return null;
@@ -636,14 +644,17 @@ export class OperationsStore {
     }
   }
 
-  async updateMaterial(id: string, input: UpdateMaterialInput): Promise<boolean> {
+  async updateMaterial(id: number, input: UpdateMaterialInput): Promise<boolean> {
     try {
       const updated = await this.uc.saveMaterial.update(id, input);
       this.commit({
         materiales: this.state.materiales.map((m) => (m.id === id ? updated : m)),
         editingMaterialId: null,
       });
-      this.notify(`Material "${updated.nombre}" actualizado (snapshots históricos intactos).`, 'success');
+      this.notify(
+        `Material "${updated.nombre}" actualizado (los snapshots históricos no se alteran).`,
+        'success',
+      );
       return true;
     } catch (err) {
       if (this.handleUnauthorized(err)) return false;
@@ -652,32 +663,37 @@ export class OperationsStore {
     }
   }
 
-  async createTrabajador(input: CreateTrabajadorInput): Promise<boolean> {
+  async createEmpleado(input: CreateEmpleadoInput): Promise<boolean> {
     try {
-      const created = await this.uc.saveTrabajador.create(input);
-      this.commit({ trabajadores: [...this.state.trabajadores, created] });
-      this.notify(`Trabajador "${created.nombre}" creado.`, 'success');
+      const created = await this.uc.createEmpleado.execute(input);
+      const metrics = this.state.user?.esAdmin
+        ? await this.uc.getProgressMetrics.execute()
+        : this.state.metrics;
+      this.commit({ empleados: [...this.state.empleados, created], metrics });
+      this.notify(`Empleado "${created.nombre}" creado.`, 'success');
       return true;
     } catch (err) {
       if (this.handleUnauthorized(err)) return false;
-      this.notify(errorMessageOf(err, 'No se pudo crear el trabajador.'), 'error');
+      this.notify(errorMessageOf(err, 'No se pudo crear el empleado.'), 'error');
       return false;
     }
   }
 
-  async updateTrabajador(id: string, input: UpdateTrabajadorInput): Promise<boolean> {
+  async updateEmpleado(id: number, input: UpdateEmpleadoInput): Promise<boolean> {
     try {
-      const updated = await this.uc.saveTrabajador.update(id, input);
-      const metrics = this.state.user?.esAdmin ? await this.uc.getProgressMetrics.execute() : this.state.metrics;
+      const updated = await this.uc.updateEmpleado.execute(id, input);
+      const metrics = this.state.user?.esAdmin
+        ? await this.uc.getProgressMetrics.execute()
+        : this.state.metrics;
       this.commit({
-        trabajadores: this.state.trabajadores.map((w) => (w.id === id ? updated : w)),
+        empleados: this.state.empleados.map((e) => (e.id === id ? updated : e)),
         metrics,
       });
-      this.notify(`Trabajador "${updated.nombre}" actualizado.`, 'success');
+      this.notify(`Empleado "${updated.nombre}" actualizado.`, 'success');
       return true;
     } catch (err) {
       if (this.handleUnauthorized(err)) return false;
-      this.notify(errorMessageOf(err, 'No se pudo actualizar el trabajador.'), 'error');
+      this.notify(errorMessageOf(err, 'No se pudo actualizar el empleado.'), 'error');
       return false;
     }
   }

@@ -1,32 +1,21 @@
 import { escapeHtml } from '../../shared/format';
 import { parseSignSpecJson, type OperationsState } from '../state/OperationsStore';
 
-const STATUS_LABELS: Record<string, string> = {
+const ESTADO_LABELS: Record<string, string> = {
   pendiente: 'Pendiente',
-  en_progreso: 'En progreso',
-  lista: 'Lista para entrega',
+  en_proceso: 'En proceso',
+  completada: 'Completada',
   entregada: 'Entregada',
-  cancelada: 'Cancelada',
-  completado: 'Completado',
 };
 
-const TIPO_LABELS: Record<string, string> = {
-  fachada: 'Fachada ACM',
-  corporeos: 'Corpóreos 3D',
-  cajaluz: 'Caja de luz',
-  neon: 'Neón Flex',
-  banner: 'Banner',
-  sticker: 'Sticker',
-  pendon: 'Pendón',
-  dtf: 'DTF Textil',
-  plotter: 'Plotter',
-  otro: 'Otro',
+const ADJUNTO_TIPO_LABELS: Record<string, string> = {
+  diseno: 'Diseño',
+  referencia: 'Referencia',
 };
 
-function statusBadgeClass(status: string): string {
-  if (status === 'completado' || status === 'lista' || status === 'entregada') return 'badge-good';
-  if (status === 'en_progreso') return 'badge-progress';
-  if (status === 'cancelada') return 'badge-danger';
+function estadoBadgeClass(estado: string): string {
+  if (estado === 'completada' || estado === 'entregada') return 'badge-good';
+  if (estado === 'en_proceso') return 'badge-progress';
   return 'badge-muted';
 }
 
@@ -36,6 +25,21 @@ function safeHref(url: string): string {
     return parsed.protocol === 'https:' || parsed.protocol === 'http:' ? parsed.toString() : '#';
   } catch {
     return '#';
+  }
+}
+
+function formatDateTime(iso: string | null): string {
+  if (!iso) return '—';
+  try {
+    return new Date(iso).toLocaleString('es-ES', {
+      year: 'numeric',
+      month: 'short',
+      day: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+  } catch {
+    return iso;
   }
 }
 
@@ -50,10 +54,11 @@ export class ClientLookupView {
     const demoHint =
       state.backendMode === 'demo'
         ? `<div class="status-banner is-warn">
-            <b>Modo Demo activo (sin API conectada):</b> puedes probar con el código
+            <b>Modo Demo activo (sin API conectada):</b> prueba con
             <button type="button" class="link-accent" data-action="quick-lookup" data-arg="CMD-2026-0001">CMD-2026-0001</button>
-            o
-            <button type="button" class="link-accent" data-action="quick-lookup" data-arg="CMD-2026-0002">CMD-2026-0002</button>.
+            (Yeidibeth Esperanza · Cuadros MDF) o
+            <button type="button" class="link-accent" data-action="quick-lookup" data-arg="CMD-2026-0002">CMD-2026-0002</button>
+            (Café Central C.A. · Fachada 3D con visor).
           </div>`
         : '';
 
@@ -76,45 +81,75 @@ export class ClientLookupView {
         <div class="card empty-state">
           <span class="card-title">Seguimiento privado por código</span>
           <p class="muted small max-w-sm">
-            Por seguridad, esta pantalla solo muestra la información pública de la comanda exacta que consultes.
+            Por seguridad, esta pantalla solo muestra la información pública de la comanda exacta que consultes
+            (ej. <strong class="accent">CMD-2026-0001</strong> o <strong class="accent">CMD-2026-0002</strong>).
             Nunca se listan otras órdenes ni datos internos.
           </p>
         </div>
       `;
     } else if (comanda) {
       const validSpec = parseSignSpecJson(comanda.especificacion3dJson);
-      const delivery = comanda.fechaEntregaEstimada
-        ? new Date(comanda.fechaEntregaEstimada).toLocaleDateString('es-ES', {
-            year: 'numeric',
-            month: 'short',
-            day: 'numeric',
-          })
-        : 'Por confirmar';
-      const updated = new Date(comanda.actualizadoEn).toLocaleString('es-ES', {
-        year: 'numeric',
-        month: 'short',
-        day: 'numeric',
-        hour: '2-digit',
-        minute: '2-digit',
-      });
+      const updated = formatDateTime(comanda.updatedAt);
 
       const itemsHtml =
         comanda.items.length > 0
-          ? comanda.items
-              .map(
-                (item) => `
-                  <div class="public-step ${item.estado === 'completado' ? 'is-done' : item.estado === 'en_progreso' ? 'is-active' : ''}">
-                    <span class="public-step-dot">${item.estado === 'completado' ? '✓' : item.orden}</span>
+          ? `<div class="product-items-grid">
+              ${comanda.items
+                .map(
+                  (it) => `
+                    <div class="product-item-card">
+                      <div class="row between">
+                        <b>${escapeHtml(it.producto)}</b>
+                        <span class="pill-soft">×${it.cantidad}</span>
+                      </div>
+                      ${it.medida ? `<span class="muted tiny block">Medida: <strong class="white">${escapeHtml(it.medida)}</strong></span>` : ''}
+                      ${it.especificaciones ? `<p class="muted tiny m-top-xs">${escapeHtml(it.especificaciones)}</p>` : ''}
+                    </div>
+                  `,
+                )
+                .join('')}
+            </div>`
+          : `<p class="muted small">Sin productos detallados en esta orden.</p>`;
+
+      const etapasHtml =
+        comanda.etapas.length > 0
+          ? comanda.etapas
+              .map((etapa) => {
+                const checksHtml =
+                  etapa.checklist.length > 0
+                    ? `<ul class="public-checks">
+                        ${etapa.checklist
+                          .map(
+                            (ck) => `
+                              <li class="${ck.completado ? 'is-done' : ''}">
+                                <span class="ck-mark">${ck.completado ? '✓' : '○'}</span>
+                                <span>${escapeHtml(ck.descripcion)}</span>
+                                ${ck.completado && ck.completadoAt ? `<span class="muted tiny ck-time">${escapeHtml(formatDateTime(ck.completadoAt))}</span>` : ''}
+                              </li>
+                            `,
+                          )
+                          .join('')}
+                      </ul>`
+                    : '';
+
+                return `
+                  <div class="public-step ${etapa.estado === 'completada' ? 'is-done' : etapa.estado === 'en_proceso' ? 'is-active' : ''}">
+                    <span class="public-step-dot">${etapa.estado === 'completada' ? '✓' : etapa.orden}</span>
                     <div class="public-step-body">
                       <div class="row between wrap">
-                        <b>${escapeHtml(item.titulo)}</b>
-                        <span class="badge ${statusBadgeClass(item.estado)}">${escapeHtml(STATUS_LABELS[item.estado] ?? item.estado)}</span>
+                        <b>${escapeHtml(etapa.nombreEtapa)}</b>
+                        <span class="badge ${estadoBadgeClass(etapa.estado)}">${escapeHtml(ESTADO_LABELS[etapa.estado] ?? etapa.estado)}</span>
                       </div>
-                      <span class="muted tiny block">${escapeHtml(item.rolNombre)}${item.descripcion ? ` · ${escapeHtml(item.descripcion)}` : ''}</span>
+                      <div class="muted tiny m-top-xs">
+                        ${etapa.checksCompletados}/${etapa.checksTotal} tareas completadas
+                        ${etapa.iniciadaAt ? ` · Inicio: ${escapeHtml(formatDateTime(etapa.iniciadaAt))}` : ''}
+                        ${etapa.completadaAt ? ` · Fin: ${escapeHtml(formatDateTime(etapa.completadaAt))}` : ''}
+                      </div>
+                      ${checksHtml}
                     </div>
                   </div>
-                `,
-              )
+                `;
+              })
               .join('')
           : `<p class="muted small">Esta orden aún no tiene etapas públicas registradas.</p>`;
 
@@ -124,10 +159,10 @@ export class ClientLookupView {
               ${comanda.adjuntos
                 .map(
                   (a) => `
-                    <a class="attach-item" href="${escapeHtml(safeHref(a.url))}" target="_blank" rel="noopener noreferrer">
+                    <a class="attach-item" href="${escapeHtml(safeHref(a.urlExterna))}" target="_blank" rel="noopener noreferrer">
                       <div>
-                        <b>${escapeHtml(a.nombre)}</b>
-                        <span class="muted tiny block">${escapeHtml(a.proveedor.replace('_', ' ').toUpperCase())} · ${escapeHtml(a.tipo.replace('_', ' '))}</span>
+                        <b>${escapeHtml(a.nombreArchivo)}</b>
+                        <span class="muted tiny block">${escapeHtml(ADJUNTO_TIPO_LABELS[a.tipo] ?? a.tipo)} · ${escapeHtml(formatDateTime(a.createdAt))}</span>
                       </div>
                       <span class="accent small bold">Abrir ↗</span>
                     </a>
@@ -152,24 +187,23 @@ export class ClientLookupView {
             </button>
           </div>
         `
-        : `<p class="muted tiny">Este tipo de trabajo no incluye modelo 3D interactivo.</p>`;
+        : `<p class="muted tiny">Este tipo de orden no incluye modelo 3D interactivo.</p>`;
 
       resultHtml = `
         <div class="card card-accent lookup-result">
           <div class="row between wrap">
             <div>
               <div class="row wrap">
-                <span class="pill big">${escapeHtml(comanda.codigo)}</span>
-                <span class="badge ${statusBadgeClass(comanda.estado)}">${escapeHtml(STATUS_LABELS[comanda.estado] ?? comanda.estado)}</span>
-                <span class="badge badge-sky">${escapeHtml(TIPO_LABELS[comanda.tipoTrabajo] ?? comanda.tipoTrabajo)}</span>
+                <span class="pill big">${escapeHtml(comanda.codigoComanda)}</span>
+                <span class="badge ${estadoBadgeClass(comanda.estadoGeneral)}">${escapeHtml(ESTADO_LABELS[comanda.estadoGeneral] ?? comanda.estadoGeneral)}</span>
               </div>
-              <h3 class="tv-title top-gap">${escapeHtml(comanda.titulo)}</h3>
-              <p class="muted small">${escapeHtml(comanda.proyectoNombre)} · ${escapeHtml(comanda.clienteNombre)}</p>
+              <h3 class="tv-title top-gap">${escapeHtml(comanda.proyectoNombre)}</h3>
+              <p class="muted small">Cliente: <strong class="white">${escapeHtml(comanda.clienteNombre)}</strong></p>
             </div>
             <div class="right">
-              <span class="tiny upper bold muted block">Entrega estimada</span>
-              <b class="white">${escapeHtml(delivery)}</b>
-              <span class="muted tiny block">Actualizado: ${escapeHtml(updated)}</span>
+              <span class="tiny upper bold muted block">Última actualización</span>
+              <b class="white small">${escapeHtml(updated)}</b>
+              <span class="muted tiny block">Creada: ${escapeHtml(formatDateTime(comanda.createdAt))}</span>
             </div>
           </div>
 
@@ -183,21 +217,20 @@ export class ClientLookupView {
             </div>
           </div>
 
-          ${
-            comanda.resumenPublico
-              ? `<div class="public-summary"><span class="tiny upper bold accent block">Resumen del pedido</span><p>${escapeHtml(comanda.resumenPublico)}</p></div>`
-              : ''
-          }
-
           ${preview3dCard}
+
+          <div class="subcard">
+            <h4 class="card-title">Productos del pedido (${comanda.items.length})</h4>
+            ${itemsHtml}
+          </div>
 
           <div class="lookup-columns">
             <div class="subcard">
-              <h4 class="card-title">Etapas de tu pedido</h4>
-              <div class="public-timeline">${itemsHtml}</div>
+              <h4 class="card-title">Etapas de producción (${comanda.etapas.length})</h4>
+              <div class="public-timeline">${etapasHtml}</div>
             </div>
             <div class="subcard">
-              <h4 class="card-title">Archivos y referencias públicas</h4>
+              <h4 class="card-title">Archivos públicos (diseño y referencia)</h4>
               ${adjuntosHtml}
             </div>
           </div>
@@ -212,7 +245,7 @@ export class ClientLookupView {
             <div>
               <span class="card-title">Seguimiento restringido</span>
               <h2 class="tv-title">Consultar estado de mi comanda</h2>
-              <p class="muted small">Introduce tu número exacto de orden para consultar avance, etapas y archivos públicos.</p>
+              <p class="muted small">Introduce tu número exacto de orden para consultar productos, avance por etapa y archivos públicos.</p>
             </div>
             <button type="button" class="btn btn-ghost" data-action="nav-page" data-arg="landing">← Volver al inicio</button>
           </div>
@@ -222,7 +255,7 @@ export class ClientLookupView {
               type="text"
               id="lookup-code-input"
               class="inp inp-lg upper"
-              placeholder="Ej. CMD-2026-0001"
+              placeholder="Ej. CMD-2026-0001 o CMD-2026-0002"
               value="${escapeHtml(state.publicCodigo)}"
               autocomplete="off"
               aria-label="Código de comanda"

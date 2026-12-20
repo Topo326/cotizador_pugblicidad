@@ -2,9 +2,9 @@
 
 Aplicación web integral para **Agencia Pugblicidad** que combina:
 - **Landing page pública** de captación y servicios del taller gráfico y de montaje.
-- **Seguimiento restringido de cliente por código** (`CMD-2026-0001`), con vista previa 3D aislada y sin exposición de costos ni datos internos.
-- **Autenticación y control de acceso por rol (RBAC)** validado en base de datos SQLite en cada petición.
-- **Bandeja operativa de taller**, **tablero de administración** (avance `%` por comanda/proyecto, por trabajador y por rol), gestión de **comandas**, **materiales con snapshot de costos**, **adjuntos externos (Google Drive)** y **auditoría**.
+- **Seguimiento restringido de cliente por código** (`CMD-2026-0001` o `CMD-2026-0002`), con vista previa 3D aislada cuando aplica y sin exposición de costos, empleados ni datos internos.
+- **Autenticación y control de acceso por rol (RBAC)** validado en base de datos SQLite en cada petición (ERD oficial de **12 tablas** con `INTEGER PRIMARY KEY AUTOINCREMENT` y **10 roles** incluyendo **Corte Láser**).
+- **Bandeja operativa de taller**, **tablero de administración** (avance `%` por comanda/proyecto, rendimiento por empleado y por rol), gestión de **comandas** (`comanda_items`, `comanda_etapas`, `comanda_checklist`), **materiales con snapshot de costos (`costo_unitario_snapshot`)**, **adjuntos externos (Google Drive)** y **sesiones de empleados (`sesiones_empleados`)**.
 - **Cotizador 3D WebGL** (Three.js): Fachadas ACM, Letras Corpóreas 3D, Cajas de Luz y Neón Flex.
 
 Construida con **TypeScript + Vite + Fastify + SQLite (`better-sqlite3`)** respetando **Clean Architecture**. En despliegue estático (GitHub Pages) se activa automáticamente un **Modo Demo** sobre `localStorage` con los mismos datos semilla para validar todo el flujo sin necesidad de levantar servidor local.
@@ -78,24 +78,27 @@ pnpm run test
 pnpm run build
 ```
 
-## Cuentas semilla para validación MVP
+## Cuentas semilla para validación MVP (10 roles)
 
 | Usuario | Contraseña | Rol | Acceso principal |
 |---|---|---|---|
-| `admin` | `Admin123!` | Administrador | Acceso total: tablero de avance, cotizador 3D, costos/márgenes, materiales, equipo y auditoría |
-| `atencion` | `Taller123!` | Atención al cliente | Bandeja + crear clientes/proyectos/comandas (sin costos ni márgenes) |
-| `disenador` | `Taller123!` | Diseñador | Bandeja de etapas de diseño + Modo Taller 3D (sin costos) |
-| `plotter` | `Taller123!` | Plotter | Bandeja de etapas de plotter + Modo Taller 3D (sin costos) |
-| `dtf` | `Taller123!` | DTF | Bandeja de etapas DTF + Modo Taller 3D (sin costos) |
-| `fabricador` | `Taller123!` | Fabricador | Bandeja de fabricación + Modo Taller 3D (sin costos) |
-| `armador` | `Taller123!` | Armador | Bandeja de armado + Modo Taller 3D (sin costos) |
-| `auxiliar` | `Taller123!` | Ayudante auxiliar | Bandeja auxiliar + Modo Taller 3D (sin costos) |
-| `auxiliar2` | `Taller123!` | Ayudante auxiliar | *9.ª plaza tentativa por confirmar con el cliente* |
-| `instalador` | `Taller123!` | Instalador | Bandeja de instalación + Modo Taller 3D (sin costos) |
+| `admin` | `Admin123!` | Administrador | Acceso total: tablero de avance, cotizador 3D, costos/márgenes, materiales, empleados y sesiones |
+| `atencion` | `Taller123!` | Atención al cliente | Bandeja + crear clientes (con documento), proyectos y comandas (sin costos ni márgenes) |
+| `disenador` | `Taller123!` | Diseñador | Bandeja de etapas de diseño + checklist + Modo Taller 3D (sin costos) |
+| `plotter` | `Taller123!` | Plotter | Bandeja de etapas de plotter + checklist + Modo Taller 3D (sin costos) |
+| `corte_laser` | `Taller123!` | Corte Láser | Bandeja de corte/grabado MDF y acrílico + checklist + Modo Taller 3D (sin costos) |
+| `dtf` | `Taller123!` | DTF | Bandeja de etapas DTF + checklist + Modo Taller 3D (sin costos) |
+| `fabricador` | `Taller123!` | Fabricador | Bandeja de fabricación + checklist + Modo Taller 3D (sin costos) |
+| `armador` | `Taller123!` | Armador | Bandeja de armado + checklist + Modo Taller 3D (sin costos) |
+| `auxiliar` | `Taller123!` | Ayudante auxiliar | Bandeja auxiliar + checklist + Modo Taller 3D (sin costos) |
+| `instalador` | `Taller123!` | Instalador | Bandeja de instalación + checklist + Modo Taller 3D (sin costos) |
 
 **Comandas demo para la consulta pública de clientes:**
-- `CMD-2026-0001` — Fachada ACM + Corpóreos 3D (incluye vista previa 3D interactiva aislada).
-- `CMD-2026-0002` — Pack Banners + Stickers + DTF.
+- `CMD-2026-0001` — **Yeidibeth Esperanza** (Cuadros MDF: productos, etapas con Corte Láser y checklist público).
+- `CMD-2026-0002` — **Café Central C.A.** (Fachada 3D interactiva con visor WebGL aislado en solo lectura).
+
+**Las 12 tablas del ERD oficial (`INTEGER PRIMARY KEY AUTOINCREMENT`):**
+`roles`, `empleados`, `sesiones_empleados`, `clientes`, `proyectos`, `materiales`, `comandas`, `comanda_items`, `comanda_etapas`, `comanda_checklist`, `comanda_materiales` (con `costo_unitario_snapshot`) y `adjuntos` (`diseno`, `referencia`, `comprobante`).
 
 ## Documentación técnica
 

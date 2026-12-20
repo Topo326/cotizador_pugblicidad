@@ -1,11 +1,11 @@
 import './presentation/styles.css';
 
 import type {
-  AttachmentType,
-  ComandaTipoTrabajo,
-  ItemStatus,
+  AdjuntoTipo,
+  ComandaEstadoGeneral,
   RoleCode,
 } from './domain/model/operations';
+import type { SignSpec } from './domain/model/SignSpec';
 import type { JobType, LedColorKey, WallStyle } from './domain/model/types';
 import { BuildQuoteDocument } from './application/use-cases/BuildQuoteDocument';
 import { AddToCart, ClearCart, ListCart, RemoveFromCart } from './application/use-cases/cart';
@@ -14,19 +14,21 @@ import {
   AddComandaAttachment,
   CreateCliente,
   CreateComanda,
+  CreateEmpleado,
   CreateProyecto,
   GetComandaDetail,
   GetProgressMetrics,
   ListCatalog,
-  ListComandaAudit,
   ListComandas,
+  ListSesiones,
   LoginUser,
   LogoutUser,
   LookupPublicComanda,
   RestoreSession,
   SaveMaterial,
-  SaveTrabajador,
-  UpdateComandaItemStatus,
+  ToggleChecklistItem,
+  UpdateComandaEstado,
+  UpdateEmpleado,
 } from './application/use-cases/operations';
 import {
   CalculateQuote,
@@ -54,7 +56,7 @@ import {
   parseSignSpecJson,
   type OperationsSubTab,
   type PageId,
-  type QuotePrefillPayload,
+  type PendingSignSpecPayload,
 } from './presentation/state/OperationsStore';
 import { ClientLookupView } from './presentation/views/ClientLookupView';
 import { ClientView } from './presentation/views/ClientView';
@@ -67,7 +69,6 @@ import { PrintView } from './presentation/views/PrintView';
 import { TallerView } from './presentation/views/TallerView';
 import { ToastView } from './presentation/views/ToastView';
 import { ViewportController } from './presentation/views/ViewportController';
-import type { SignSpec } from './domain/model/SignSpec';
 
 function resolveStorage(): KeyValueStorage {
   try {
@@ -80,25 +81,19 @@ function resolveStorage(): KeyValueStorage {
   }
 }
 
-function buildQuotePrefill(state: AppState): QuotePrefillPayload {
+function buildPendingSignSpec(state: AppState): PendingSignSpecPayload {
   const { quote, spec, config, clientName } = state;
-  const tipoMap: Record<JobType, ComandaTipoTrabajo> = {
-    fachada: 'fachada',
-    corporeos: 'corporeos',
-    cajaluz: 'cajaluz',
-    neon: 'neon',
-  };
-  const subtotalDirecto = Math.round(quote.costs.direct * 100) / 100;
   const precioVenta = Math.round(quote.costs.suggestedPrice * 100) / 100;
   return {
-    titulo: quote.title,
-    tipoTrabajo: tipoMap[spec.jobType] ?? 'fachada',
-    clientName: clientName.trim(),
+    producto: quote.title,
+    medida: `${spec.widthCm} × ${spec.heightCm} cm (faja ${spec.depthCm} cm)`,
+    cantidad: 1,
+    especificaciones: `LED ${spec.led.colorLabel} (${spec.led.mode}) · Frente ${spec.frontMaterial}${spec.includeInstall ? ' · Incluye instalación' : ''}`,
     especificacion3dJson: JSON.stringify(spec),
-    costoDirectoUsd: subtotalDirecto,
     margenPct: config.marginPercent,
     precioVentaUsd: precioVenta,
-    resumenPublico: `${quote.title} (${spec.widthCm}×${spec.heightCm} cm, faja ${spec.depthCm} cm, LED ${spec.led.colorLabel}).`,
+    clientName: clientName.trim(),
+    notasInternas: `Cotización 3D importada: costo directo ref. $${quote.costs.direct.toFixed(2)} USD.`,
   };
 }
 
@@ -159,15 +154,17 @@ async function bootstrap(): Promise<void> {
       listComandas: new ListComandas(opsBundle.operations),
       getComandaDetail: new GetComandaDetail(opsBundle.operations),
       createComanda: new CreateComanda(opsBundle.operations),
-      updateItemStatus: new UpdateComandaItemStatus(opsBundle.operations),
+      updateComandaEstado: new UpdateComandaEstado(opsBundle.operations),
+      toggleChecklistItem: new ToggleChecklistItem(opsBundle.operations),
       addAdjunto: new AddComandaAttachment(opsBundle.operations),
-      listAuditoria: new ListComandaAudit(opsBundle.operations),
       getProgressMetrics: new GetProgressMetrics(opsBundle.metrics),
       listCatalog: new ListCatalog(opsBundle.catalog),
+      createEmpleado: new CreateEmpleado(opsBundle.catalog),
+      updateEmpleado: new UpdateEmpleado(opsBundle.catalog),
+      listSesiones: new ListSesiones(opsBundle.catalog),
       createCliente: new CreateCliente(opsBundle.catalog),
       createProyecto: new CreateProyecto(opsBundle.catalog),
       saveMaterial: new SaveMaterial(opsBundle.catalog),
-      saveTrabajador: new SaveTrabajador(opsBundle.catalog),
     },
     backendMode,
   );
@@ -212,7 +209,11 @@ async function bootstrap(): Promise<void> {
     'costos',
   ];
 
-  let savedDraftBeforePreview: { spec: SignSpec; clientName: string; showClientPrice: boolean } | null = null;
+  let savedDraftBeforePreview: {
+    spec: SignSpec;
+    clientName: string;
+    showClientPrice: boolean;
+  } | null = null;
   let lastNavSignature = '';
 
   const saveDraftSnapshot = (): void => {
@@ -276,13 +277,18 @@ async function bootstrap(): Promise<void> {
     const companyName = appState.config.companyName || 'Agencia Pugblicidad';
 
     brandName.textContent = companyName;
-    modeBadge.textContent = opsState.backendMode === 'api' ? 'SQLite Live (/api)' : 'Modo Demo (localStorage)';
+    modeBadge.textContent =
+      opsState.backendMode === 'api' ? 'SQLite Live (/api)' : 'Modo Demo (localStorage)';
     modeBadge.classList.toggle('is-api', opsState.backendMode === 'api');
     modeBadge.classList.toggle('is-demo', opsState.backendMode === 'demo');
 
-    // Contextual brand pill
     if (!opsState.user) {
-      brandPill.textContent = opsState.page === 'consulta' ? 'SEGUIMIENTO' : opsState.page === 'login' ? 'ACCESO EQUIPO' : 'TALLER VISUAL';
+      brandPill.textContent =
+        opsState.page === 'consulta'
+          ? 'SEGUIMIENTO'
+          : opsState.page === 'login'
+            ? 'ACCESO EQUIPO'
+            : 'TALLER VISUAL';
     } else if (opsState.user.esAdmin) {
       brandPill.textContent = 'ADMIN · 3D';
     } else {
@@ -291,32 +297,27 @@ async function bootstrap(): Promise<void> {
 
     renderDynamicNav(opsState);
 
-    // Visibilidad estricta de secciones
     for (const id of allPages) {
       document.getElementById(`tab-${id}`)?.classList.toggle('hidden', opsState.page !== id);
     }
 
-    // Botón para enviar cotización actual a comanda (solo admin)
     btnSendToComanda.classList.toggle('hidden', !opsState.user?.esAdmin);
 
-    // Modo solo lectura en Vista Cliente (cuando viene de Consulta pública)
     const isPublic3D = opsState.clientReadonlyMode && opsState.page === 'cliente';
     clientSection.classList.toggle('is-public-readonly', isPublic3D);
     clientReadonlyBanner.classList.toggle('hidden', !isPublic3D);
     if (isPublic3D && opsState.publicComanda) {
-      clientReadonlyCode.textContent = `${opsState.publicComanda.codigo} — ${opsState.publicComanda.titulo}`;
+      clientReadonlyCode.textContent = `${opsState.publicComanda.codigoComanda} — ${opsState.publicComanda.proyectoNombre}`;
     }
 
-    // Protección de costos en TallerView para roles sin puedeVerCostos
     const hideTallerCosts = Boolean(opsState.user && !opsState.user.puedeVerCostos);
     tallerSection.classList.toggle('hide-costs', hideTallerCosts);
     const showTallerBack = Boolean(opsState.tallerActiveComanda && opsState.tallerReturnPage);
     tallerBackBanner.classList.toggle('hidden', !showTallerBack);
     if (showTallerBack && opsState.tallerActiveComanda) {
-      tallerActiveCode.textContent = `${opsState.tallerActiveComanda.codigo} — ${opsState.tallerActiveComanda.titulo}`;
+      tallerActiveCode.textContent = `${opsState.tallerActiveComanda.codigoComanda} — ${opsState.tallerActiveComanda.resumen}`;
     }
 
-    // Sincronizar AppStore.tab solo para vistas que comparten el visor 3D / CostsView
     if (
       opsState.page === 'cotizador' ||
       opsState.page === 'cliente' ||
@@ -325,11 +326,10 @@ async function bootstrap(): Promise<void> {
     ) {
       if (appState.tab !== opsState.page) {
         store.setTab(opsState.page as TabId);
-        return; // el listener de store disparará renderAll nuevamente
+        return;
       }
     }
 
-    // Render vistas nuevas según página activa (evita trabajo innecesario y pérdida de foco)
     if (opsState.page === 'landing') {
       landingView.render(opsState, companyName);
     } else if (opsState.page === 'consulta') {
@@ -340,7 +340,6 @@ async function bootstrap(): Promise<void> {
       opsView.render(opsState);
     }
 
-    // Render vistas existentes intactas
     cotizadorView.render(appState);
     clientView.render(appState);
     tallerView.render(appState);
@@ -349,7 +348,6 @@ async function bootstrap(): Promise<void> {
     }
     costsView.render(appState);
 
-    // El visor 3D se monta y redimensiona solo cuando la pestaña activa lo requiere
     if (opsState.page === 'cotizador' || opsState.page === 'cliente' || opsState.page === 'taller') {
       viewport.render(appState);
     }
@@ -369,7 +367,6 @@ async function bootstrap(): Promise<void> {
     const arg = target.dataset.arg ?? '';
 
     switch (action) {
-      // Navegación nueva por rol
       case 'nav-page':
       case 'tab':
         if (arg === 'cotizador') {
@@ -393,7 +390,7 @@ async function bootstrap(): Promise<void> {
         }
         saveDraftSnapshot();
         store.patchSpec(() => spec);
-        store.setClientName(comanda.proyectoNombre || comanda.titulo);
+        store.setClientName(comanda.proyectoNombre);
         if (store.getState().showClientPrice) {
           store.toggleClientPrice();
         }
@@ -416,36 +413,24 @@ async function bootstrap(): Promise<void> {
       case 'ops-refresh':
         void opsStore.refreshOperationsData();
         break;
+      case 'refresh-sesiones':
+        void opsStore.loadSesiones();
+        break;
       case 'ops-clear-filters':
-        opsStore.setFilters({ statusFilter: 'todas', priorityFilter: 'todas', searchQuery: '' });
+        opsStore.setFilters({ estadoFilter: 'todas', searchQuery: '' });
         break;
       case 'toggle-op-creator':
         opsStore.setShowOperativeCreator(!opsStore.getState().showOperativeCreator);
         break;
       case 'select-comanda': {
-        const id = target.dataset.id;
-        if (id) void opsStore.selectComanda(id);
+        const id = Number(target.dataset.id);
+        if (Number.isFinite(id) && id > 0) void opsStore.selectComanda(id);
         break;
       }
       case 'open-comanda-from-metrics': {
-        const id = target.dataset.id;
+        const id = Number(target.dataset.id);
         opsStore.setOpsSubTab('comandas');
-        if (id) void opsStore.selectComanda(id);
-        break;
-      }
-      case 'open-audit-comanda': {
-        const id = target.dataset.id;
-        opsStore.setOpsSubTab('auditoria');
-        if (id) void opsStore.loadAuditoria(id);
-        break;
-      }
-      case 'set-item-status': {
-        const comandaId = target.dataset.comanda;
-        const itemId = target.dataset.item;
-        const status = target.dataset.status as ItemStatus | undefined;
-        if (comandaId && itemId && status) {
-          void opsStore.updateItemStatus(comandaId, itemId, status);
-        }
+        if (Number.isFinite(id) && id > 0) void opsStore.selectComanda(id);
         break;
       }
       case 'open-taller-comanda': {
@@ -457,8 +442,12 @@ async function bootstrap(): Promise<void> {
         }
         saveDraftSnapshot();
         store.patchSpec(() => spec);
-        store.setClientName(detail.proyectoNombre || detail.titulo);
-        opsStore.enterTallerForComanda({ id: detail.id, codigo: detail.codigo, titulo: detail.titulo });
+        store.setClientName(detail.proyectoNombre);
+        opsStore.enterTallerForComanda({
+          id: detail.id,
+          codigoComanda: detail.codigoComanda,
+          resumen: detail.proyectoNombre,
+        });
         break;
       }
       case 'exit-taller-origin':
@@ -473,7 +462,7 @@ async function bootstrap(): Promise<void> {
           break;
         }
         store.patchSpec(() => spec);
-        store.setClientName(detail.proyectoNombre || detail.titulo);
+        store.setClientName(detail.proyectoNombre);
         opsStore.setPage('cliente');
         break;
       }
@@ -488,30 +477,37 @@ async function bootstrap(): Promise<void> {
         store.patchSpec(() => spec);
         store.setClientName(detail.clienteNombre);
         opsStore.setPage('cotizador');
-        opsStore.notify(`Diseño 3D de ${detail.codigo} cargado en el Cotizador.`, 'success');
+        opsStore.notify(`Diseño 3D de ${detail.codigoComanda} cargado en el Cotizador.`, 'success');
         break;
       }
       case 'send-to-comanda':
-        opsStore.openCreateFromQuote(buildQuotePrefill(store.getState()));
+        opsStore.openCreateFromQuote(buildPendingSignSpec(store.getState()));
         break;
       case 'import-current-quote': {
-        const prefill = buildQuotePrefill(store.getState());
-        opsView.applyQuotePrefill(prefill);
+        opsView.applyPendingSignSpec(buildPendingSignSpec(store.getState()));
         opsStore.notify('Diseño 3D y costos actuales importados al formulario.', 'success');
         opsView.render(opsStore.getState());
         break;
       }
-      case 'add-draft-item':
-        opsView.addDraftItem();
+      case 'add-draft-prod':
+        opsView.addDraftProduct();
         opsView.render(opsStore.getState());
         break;
-      case 'remove-draft-item':
-        opsView.removeDraftItem(Number(target.dataset.idx ?? -1));
+      case 'remove-draft-prod':
+        opsView.removeDraftProduct(Number(target.dataset.idx ?? -1));
+        opsView.render(opsStore.getState());
+        break;
+      case 'add-draft-etapa':
+        opsView.addDraftEtapa();
+        opsView.render(opsStore.getState());
+        break;
+      case 'remove-draft-etapa':
+        opsView.removeDraftEtapa(Number(target.dataset.idx ?? -1));
         opsView.render(opsStore.getState());
         break;
       case 'add-draft-mat': {
-        const defaultMatId = opsStore.getState().materiales.find((m) => m.activo)?.id ?? '';
-        if (defaultMatId) {
+        const defaultMatId = opsStore.getState().materiales.find((m) => m.activo)?.id;
+        if (defaultMatId !== undefined) {
           opsView.addDraftMaterial(defaultMatId);
           opsView.render(opsStore.getState());
         }
@@ -531,40 +527,40 @@ async function bootstrap(): Promise<void> {
         break;
       case 'reset-creator-draft':
         opsView.resetCreatorDraft();
-        opsStore.clearQuotePrefill();
+        opsStore.clearPendingSignSpec();
         opsView.render(opsStore.getState());
         break;
-      case 'edit-material':
-        opsStore.setEditingMaterialId(target.dataset.id ?? null);
+      case 'edit-material': {
+        const id = Number(target.dataset.id);
+        if (Number.isFinite(id) && id > 0) opsStore.setEditingMaterialId(id);
         break;
+      }
       case 'cancel-material-edit':
         opsStore.setEditingMaterialId(null);
         break;
       case 'save-material': {
-        const id = target.dataset.id;
-        if (!id) break;
+        const id = Number(target.dataset.id);
+        if (!Number.isFinite(id) || id <= 0) break;
         const nombre = (document.getElementById(`em-nombre-${id}`) as HTMLInputElement | null)?.value.trim();
-        const categoria = (document.getElementById(`em-cat-${id}`) as HTMLInputElement | null)?.value.trim();
         const unidad = (document.getElementById(`em-unidad-${id}`) as HTMLInputElement | null)?.value.trim();
         const costo = Number((document.getElementById(`em-costo-${id}`) as HTMLInputElement | null)?.value ?? 0);
         const activo = (document.getElementById(`em-activo-${id}`) as HTMLSelectElement | null)?.value === '1';
-        if (!nombre || !categoria || !unidad) {
-          opsStore.notify('Completa nombre, categoría y unidad.', 'error');
+        if (!nombre || !unidad) {
+          opsStore.notify('Completa nombre y unidad.', 'error');
           break;
         }
         void opsStore.updateMaterial(id, {
           nombre,
-          categoria,
           unidad,
-          costoUnitarioUsd: Math.max(0, costo),
+          costoUnitarioActual: Math.max(0, costo),
           activo,
         });
         break;
       }
-      case 'toggle-worker-active': {
-        const id = target.dataset.id;
+      case 'toggle-empleado-active': {
+        const id = Number(target.dataset.id);
         const nextActive = target.dataset.active === '1';
-        if (id) void opsStore.updateTrabajador(id, { activo: nextActive });
+        if (Number.isFinite(id) && id > 0) void opsStore.updateEmpleado(id, { activo: nextActive });
         break;
       }
 
@@ -665,41 +661,31 @@ async function bootstrap(): Promise<void> {
       }
       case 'add-adjunto-form': {
         event.preventDefault();
-        const comandaId = form.dataset.comandaId ?? '';
-        const nombre = (document.getElementById('adj-nombre') as HTMLInputElement | null)?.value.trim() ?? '';
-        const url = (document.getElementById('adj-url') as HTMLInputElement | null)?.value.trim() ?? '';
-        const tipo = ((document.getElementById('adj-tipo') as HTMLSelectElement | null)?.value ?? 'arte') as AttachmentType;
-        const visibleCliente = (document.getElementById('adj-visible') as HTMLInputElement | null)?.checked ?? true;
-        if (!comandaId || !nombre || !url) return;
-        const proveedor = url.toLowerCase().includes('dropbox')
-          ? 'dropbox'
-          : url.toLowerCase().includes('drive')
-            ? 'google_drive'
-            : 'externo';
-        void opsStore.addAdjunto(comandaId, { nombre, url, proveedor, tipo, visibleCliente });
+        const comandaId = Number(form.dataset.comandaId);
+        const nombreArchivo = (document.getElementById('adj-nombre') as HTMLInputElement | null)?.value.trim() ?? '';
+        const urlExterna = (document.getElementById('adj-url') as HTMLInputElement | null)?.value.trim() ?? '';
+        const tipo = ((document.getElementById('adj-tipo') as HTMLSelectElement | null)?.value ?? 'diseno') as AdjuntoTipo;
+        if (!Number.isFinite(comandaId) || comandaId <= 0 || !nombreArchivo || !urlExterna) return;
+        void opsStore.addAdjunto(comandaId, { nombreArchivo, urlExterna, tipo });
         break;
       }
       case 'quick-cliente-form': {
         event.preventDefault();
         const nombre = (document.getElementById('qc-nombre') as HTMLInputElement | null)?.value.trim() ?? '';
-        const empresa = (document.getElementById('qc-empresa') as HTMLInputElement | null)?.value.trim() || null;
+        const documento = (document.getElementById('qc-documento') as HTMLInputElement | null)?.value.trim() || null;
         const telefono = (document.getElementById('qc-telefono') as HTMLInputElement | null)?.value.trim() || null;
         const email = (document.getElementById('qc-email') as HTMLInputElement | null)?.value.trim() || null;
         if (!nombre) return;
-        void opsStore.createCliente({ nombre, empresa, telefono, email });
+        void opsStore.createCliente({ nombre, documento, telefono, email });
         break;
       }
       case 'quick-proyecto-form': {
         event.preventDefault();
-        const clienteId = (document.getElementById('qp-cliente') as HTMLSelectElement | null)?.value ?? '';
+        const clienteId = Number((document.getElementById('qp-cliente') as HTMLSelectElement | null)?.value);
         const nombre = (document.getElementById('qp-nombre') as HTMLInputElement | null)?.value.trim() ?? '';
-        const fecha = (document.getElementById('qp-fecha') as HTMLInputElement | null)?.value || null;
-        if (!clienteId || !nombre) return;
-        void opsStore.createProyecto({
-          clienteId,
-          nombre,
-          fechaEntregaEstimada: fecha ? new Date(fecha).toISOString() : null,
-        });
+        const descripcion = (document.getElementById('qp-desc') as HTMLInputElement | null)?.value.trim() || null;
+        if (!Number.isFinite(clienteId) || clienteId <= 0 || !nombre) return;
+        void opsStore.createProyecto({ clienteId, nombre, descripcion });
         break;
       }
       case 'create-comanda-form': {
@@ -709,7 +695,7 @@ async function bootstrap(): Promise<void> {
         const includeFinancials = user.esAdmin && user.puedeVerCostos;
         const payload = opsView.collectCreateComandaPayload(includeFinancials);
         if (!payload) {
-          opsStore.notify('Selecciona un proyecto e ingresa el título de la comanda.', 'error');
+          opsStore.notify('Selecciona un proyecto e ingresa al menos un producto.', 'error');
           return;
         }
         void opsStore.createComanda(payload).then((created) => {
@@ -719,51 +705,55 @@ async function bootstrap(): Promise<void> {
       }
       case 'create-material-form': {
         event.preventDefault();
-        const codigo = (document.getElementById('nm-codigo') as HTMLInputElement | null)?.value.trim().toUpperCase() ?? '';
         const nombre = (document.getElementById('nm-nombre') as HTMLInputElement | null)?.value.trim() ?? '';
-        const categoria = (document.getElementById('nm-categoria') as HTMLInputElement | null)?.value.trim() ?? '';
         const unidad = (document.getElementById('nm-unidad') as HTMLInputElement | null)?.value.trim() ?? '';
         const costo = Number((document.getElementById('nm-costo') as HTMLInputElement | null)?.value ?? 0);
-        if (!codigo || !nombre || !categoria || !unidad) return;
+        if (!nombre || !unidad) return;
         void opsStore.createMaterial({
-          codigo,
           nombre,
-          categoria,
           unidad,
-          costoUnitarioUsd: Math.max(0, costo),
+          costoUnitarioActual: Math.max(0, costo),
           activo: true,
         });
         break;
       }
-      case 'create-worker-form': {
+      case 'create-empleado-form': {
         event.preventDefault();
-        const nombre = (document.getElementById('nw-nombre') as HTMLInputElement | null)?.value.trim() ?? '';
-        const usuario = (document.getElementById('nw-usuario') as HTMLInputElement | null)?.value.trim() ?? '';
-        const email = (document.getElementById('nw-email') as HTMLInputElement | null)?.value.trim() ?? '';
-        const password = (document.getElementById('nw-password') as HTMLInputElement | null)?.value ?? '';
-        const rolCodigo = ((document.getElementById('nw-rol') as HTMLSelectElement | null)?.value ?? 'ayudante_auxiliar') as RoleCode;
-        if (!nombre || !usuario || !email || password.length < 6) return;
-        void opsStore.createTrabajador({ nombre, usuario, email, password, rolCodigo, activo: true });
+        const nombre = (document.getElementById('ne-nombre') as HTMLInputElement | null)?.value.trim() ?? '';
+        const usuario = (document.getElementById('ne-usuario') as HTMLInputElement | null)?.value.trim() ?? '';
+        const password = (document.getElementById('ne-password') as HTMLInputElement | null)?.value ?? '';
+        const rolCodigo = ((document.getElementById('ne-rol') as HTMLSelectElement | null)?.value ?? 'ayudante_auxiliar') as RoleCode;
+        if (!nombre || !usuario || password.length < 6) return;
+        void opsStore.createEmpleado({ nombre, usuario, password, rolCodigo, activo: true });
         break;
       }
     }
   });
 
-  // 7. Delegación de filtros, selectores y cambios dinámicos
+  // 7. Delegación de filtros, checkboxes, estados y cambios dinámicos
   document.addEventListener('change', (event) => {
     const el = event.target as HTMLElement | null;
     if (!el) return;
 
-    if (el.id === 'ops-filter-status') {
-      opsStore.setFilters({ statusFilter: (el as HTMLSelectElement).value });
-    } else if (el.id === 'ops-filter-priority') {
-      opsStore.setFilters({ priorityFilter: (el as HTMLSelectElement).value });
-    } else if (el.id === 'audit-comanda-select') {
-      void opsStore.loadAuditoria((el as HTMLSelectElement).value);
-    } else if (el.dataset.actionChange === 'worker-role') {
-      const id = el.dataset.id;
+    if (el.id === 'ops-filter-estado') {
+      opsStore.setFilters({ estadoFilter: (el as HTMLSelectElement).value });
+    } else if (el.dataset.actionChange === 'toggle-check') {
+      const comandaId = Number(el.dataset.comanda);
+      const checkId = Number(el.dataset.check);
+      const completado = (el as HTMLInputElement).checked;
+      if (Number.isFinite(comandaId) && Number.isFinite(checkId)) {
+        void opsStore.toggleChecklistItem(comandaId, checkId, completado);
+      }
+    } else if (el.dataset.actionChange === 'comanda-estado') {
+      const comandaId = Number(el.dataset.id);
+      const estadoGeneral = (el as HTMLSelectElement).value as ComandaEstadoGeneral;
+      if (Number.isFinite(comandaId) && estadoGeneral) {
+        void opsStore.updateComandaEstado(comandaId, estadoGeneral);
+      }
+    } else if (el.dataset.actionChange === 'empleado-role') {
+      const id = Number(el.dataset.id);
       const rolCodigo = (el as HTMLSelectElement).value as RoleCode;
-      if (id && rolCodigo) void opsStore.updateTrabajador(id, { rolCodigo });
+      if (Number.isFinite(id) && rolCodigo) void opsStore.updateEmpleado(id, { rolCodigo });
     } else if (el.id.startsWith('draft-mat-id-') || el.id.startsWith('draft-mat-qty-')) {
       opsView.syncCreatorFieldsFromDom();
       opsView.render(opsStore.getState());
