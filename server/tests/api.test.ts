@@ -4,18 +4,20 @@ import { buildApp } from '../src/app.js';
 import { openDatabase, type SqlDatabase } from '../src/db/database.js';
 import { seedDatabase } from '../src/db/seed.js';
 import type {
-  AuditoriaRecord,
   AuthUser,
   ComandaDetail,
   ComandaSummary,
+  EmpleadoSummary,
   MaterialRecord,
   ProgressMetrics,
   PublicComandaView,
-  WorkerSummary,
+  RoleInfo,
+  SesionEmpleadoRecord,
 } from '../src/types.js';
 
 interface LoginResponse {
   token: string;
+  loginAt: string;
   expiresAt: string;
   user: AuthUser;
 }
@@ -38,7 +40,7 @@ function bearer(token: string): Record<string, string> {
   return { authorization: `Bearer ${token}` };
 }
 
-describe('Agencia Pugblicidad API (Fastify + SQLite + RBAC)', () => {
+describe('Agencia Pugblicidad API — ERD Oficial 12 tablas + 10 roles', () => {
   let db: SqlDatabase;
   let app: FastifyInstance;
 
@@ -62,7 +64,7 @@ describe('Agencia Pugblicidad API (Fastify + SQLite + RBAC)', () => {
     expect(body.service).toBe('cotizador-pugblicidad-api');
   });
 
-  it('2. Auth: login válido, password inválida (401), usuario inactivo (401), /me, logout revoca y cambio de rol vivo en DB', async () => {
+  it('2. Auth + sesiones_empleados: login, logout_at, cambio de rol vivo en DB y usuario inactivo (401)', async () => {
     // Password incorrecta -> 401
     const badPwd = await app.inject({
       method: 'POST',
@@ -71,189 +73,233 @@ describe('Agencia Pugblicidad API (Fastify + SQLite + RBAC)', () => {
     });
     expect(badPwd.statusCode).toBe(401);
 
-    // Login válido como armador
-    const armadorLogin = await loginAs(app, 'armador', 'Taller123!');
-    expect(armadorLogin.user.rolCodigo).toBe('armador');
-    expect(armadorLogin.user.esAdmin).toBe(false);
+    // Login válido como corte_laser
+    const laser = await loginAs(app, 'corte_laser', 'Taller123!');
+    expect(laser.user.rolCodigo).toBe('corte_laser');
+    expect(laser.user.rolNombre).toBe('Corte Láser');
+    expect(laser.user.esAdmin).toBe(false);
+    expect(laser.loginAt).toBeTruthy();
 
-    // /api/auth/me responde el usuario autenticado
-    const meRes = await app.inject({
+    // Admin verifica sesión activa en /api/sesiones (logout_at === null)
+    const admin = await loginAs(app, 'admin', 'Admin123!');
+    const sesionesActivasRes = await app.inject({
       method: 'GET',
-      url: '/api/auth/me',
-      headers: bearer(armadorLogin.token),
+      url: '/api/sesiones',
+      headers: bearer(admin.token),
     });
-    expect(meRes.statusCode).toBe(200);
-    expect(meRes.json<{ user: AuthUser }>().user.usuario).toBe('armador');
+    expect(sesionesActivasRes.statusCode).toBe(200);
+    const sesionesActivas = sesionesActivasRes.json<SesionEmpleadoRecord[]>();
+    const laserSession = sesionesActivas.find((s) => s.empleadoUsuario === 'corte_laser')!;
+    expect(laserSession).toBeTruthy();
+    expect(laserSession.logoutAt).toBeNull();
+    expect(laserSession.activa).toBe(true);
 
-    // Antes del cambio de rol, NO puede ver métricas
-    const beforeRoleChange = await app.inject({
+    // /api/roles expone los 10 roles incluyendo Corte Láser
+    const rolesRes = await app.inject({
+      method: 'GET',
+      url: '/api/roles',
+      headers: bearer(laser.token),
+    });
+    expect(rolesRes.statusCode).toBe(200);
+    const roles = rolesRes.json<RoleInfo[]>();
+    expect(roles).toHaveLength(10);
+    expect(roles.some((r) => r.codigo === 'corte_laser' && r.nombre === 'Corte Láser')).toBe(true);
+
+    // Antes del cambio de rol -> 403 en métricas
+    const beforePromote = await app.inject({
       method: 'GET',
       url: '/api/metricas/avance',
-      headers: bearer(armadorLogin.token),
+      headers: bearer(laser.token),
     });
-    expect(beforeRoleChange.statusCode).toBe(403);
+    expect(beforePromote.statusCode).toBe(403);
 
-    // Promover al trabajador a administrador directamente en la DB (sin emitir nuevo token)
-    const adminLogin = await loginAs(app, 'admin', 'Admin123!');
+    // Promover a administrador en DB sin emitir nuevo token
     const promoteRes = await app.inject({
       method: 'PATCH',
-      url: `/api/trabajadores/${armadorLogin.user.id}`,
-      headers: bearer(adminLogin.token),
+      url: `/api/empleados/${laser.user.id}`,
+      headers: bearer(admin.token),
       payload: { rolCodigo: 'administrador' },
     });
     expect(promoteRes.statusCode).toBe(200);
-    expect(promoteRes.json<WorkerSummary>().rolCodigo).toBe('administrador');
+    expect(promoteRes.json<EmpleadoSummary>().rolCodigo).toBe('administrador');
 
-    // El MISMO token del armador ahora refleja permisos de administrador EN VIVO
-    const afterRoleChange = await app.inject({
+    // Mismo token refleja el nuevo rol EN VIVO
+    const afterPromote = await app.inject({
       method: 'GET',
       url: '/api/metricas/avance',
-      headers: bearer(armadorLogin.token),
+      headers: bearer(laser.token),
     });
-    expect(afterRoleChange.statusCode).toBe(200);
+    expect(afterPromote.statusCode).toBe(200);
 
-    // Degradar y desactivar usuario -> mismo token rechazado inmediatamente y login -> 401
-    const deactivateRes = await app.inject({
-      method: 'PATCH',
-      url: `/api/trabajadores/${armadorLogin.user.id}`,
-      headers: bearer(adminLogin.token),
-      payload: { rolCodigo: 'armador', activo: false },
-    });
-    expect(deactivateRes.statusCode).toBe(200);
-
-    const meAfterDeactivate = await app.inject({
-      method: 'GET',
-      url: '/api/auth/me',
-      headers: bearer(armadorLogin.token),
-    });
-    expect(meAfterDeactivate.statusCode).toBe(401);
-
-    const loginInactive = await app.inject({
-      method: 'POST',
-      url: '/api/auth/login',
-      payload: { usuario: 'armador', password: 'Taller123!' },
-    });
-    expect(loginInactive.statusCode).toBe(401);
-
-    // Logout revoca el token inmediatamente
+    // Logout puebla logout_at y revoca el token inmediatamente
     const logoutRes = await app.inject({
       method: 'POST',
       url: '/api/auth/logout',
-      headers: bearer(adminLogin.token),
+      headers: bearer(laser.token),
     });
     expect(logoutRes.statusCode).toBe(200);
 
     const meAfterLogout = await app.inject({
       method: 'GET',
       url: '/api/auth/me',
-      headers: bearer(adminLogin.token),
+      headers: bearer(laser.token),
     });
     expect(meAfterLogout.statusCode).toBe(401);
+
+    const sesionesPostLogout = (
+      await app.inject({
+        method: 'GET',
+        url: '/api/sesiones',
+        headers: bearer(admin.token),
+      })
+    ).json<SesionEmpleadoRecord[]>();
+    const closedSession = sesionesPostLogout.find((s) => s.id === laserSession.id)!;
+    expect(closedSession.logoutAt).toBeTruthy();
+    expect(closedSession.activa).toBe(false);
+
+    // Desactivar empleado -> login 401
+    await app.inject({
+      method: 'PATCH',
+      url: `/api/empleados/${laser.user.id}`,
+      headers: bearer(admin.token),
+      payload: { rolCodigo: 'corte_laser', activo: false },
+    });
+    const inactiveLogin = await app.inject({
+      method: 'POST',
+      url: '/api/auth/login',
+      payload: { usuario: 'corte_laser', password: 'Taller123!' },
+    });
+    expect(inactiveLogin.statusCode).toBe(401);
   });
 
-  it('3. RBAC: restringe admin endpoints, valida propiedad de etapa y oculta costos/notas internas', async () => {
-    const armador = await loginAs(app, 'armador', 'Taller123!');
+  it('3. RBAC: Corte Láser marca su etapa en CMD-2026-0001, recibe 403 en otras etapas/admin y no ve costos ni comprobante', async () => {
+    const laser = await loginAs(app, 'corte_laser', 'Taller123!');
 
     // 403 en endpoints solo-admin
-    const metricsRes = await app.inject({
-      method: 'GET',
-      url: '/api/metricas/avance',
-      headers: bearer(armador.token),
-    });
-    expect(metricsRes.statusCode).toBe(403);
+    expect(
+      (
+        await app.inject({
+          method: 'GET',
+          url: '/api/metricas/avance',
+          headers: bearer(laser.token),
+        })
+      ).statusCode,
+    ).toBe(403);
+    expect(
+      (
+        await app.inject({
+          method: 'GET',
+          url: '/api/sesiones',
+          headers: bearer(laser.token),
+        })
+      ).statusCode,
+    ).toBe(403);
+    expect(
+      (
+        await app.inject({
+          method: 'GET',
+          url: '/api/empleados',
+          headers: bearer(laser.token),
+        })
+      ).statusCode,
+    ).toBe(403);
+    expect(
+      (
+        await app.inject({
+          method: 'PATCH',
+          url: '/api/materiales/1',
+          headers: bearer(laser.token),
+          payload: { costoUnitarioActual: 99 },
+        })
+      ).statusCode,
+    ).toBe(403);
 
-    const createMatRes = await app.inject({
-      method: 'POST',
-      url: '/api/materiales',
-      headers: bearer(armador.token),
-      payload: {
-        codigo: 'MAT-TEST',
-        nombre: 'Test Mat',
-        categoria: 'laminas',
-        unidad: 'm2',
-        costoUnitarioUsd: 10,
-      },
-    });
-    expect(createMatRes.statusCode).toBe(403);
-
-    const patchMatRes = await app.inject({
-      method: 'PATCH',
-      url: '/api/materiales/50000000-0000-4000-8000-000000000001',
-      headers: bearer(armador.token),
-      payload: { costoUnitarioUsd: 99 },
-    });
-    expect(patchMatRes.statusCode).toBe(403);
-
-    const workersRes = await app.inject({
-      method: 'GET',
-      url: '/api/trabajadores',
-      headers: bearer(armador.token),
-    });
-    expect(workersRes.statusCode).toBe(403);
-
-    // Materiales NO exponen costoUnitarioUsd a roles sin puede_ver_costos
-    const matsRes = await app.inject({
-      method: 'GET',
-      url: '/api/materiales',
-      headers: bearer(armador.token),
-    });
-    expect(matsRes.statusCode).toBe(200);
-    const mats = matsRes.json<MaterialRecord[]>();
+    // Materiales NO exponen costoUnitarioActual
+    const mats = (
+      await app.inject({
+        method: 'GET',
+        url: '/api/materiales',
+        headers: bearer(laser.token),
+      })
+    ).json<MaterialRecord[]>();
     expect(mats.length).toBeGreaterThan(0);
-    for (const mat of mats) {
-      expect('costoUnitarioUsd' in mat).toBe(false);
+    for (const m of mats) {
+      expect('costoUnitarioActual' in m).toBe(false);
     }
 
-    // Comandas NO exponen costos, márgenes ni notas internas al armador
-    const listRes = await app.inject({
-      method: 'GET',
-      url: '/api/comandas',
-      headers: bearer(armador.token),
-    });
-    expect(listRes.statusCode).toBe(200);
-    const comandas = listRes.json<ComandaSummary[]>();
-    expect(comandas).toHaveLength(1);
-    expect(comandas[0]!.codigo).toBe('CMD-2026-0001');
-    expect('costoDirectoUsd' in comandas[0]!).toBe(false);
-    expect('margenPct' in comandas[0]!).toBe(false);
-    expect('precioVentaUsd' in comandas[0]!).toBe(false);
-    expect('notasInternas' in comandas[0]!).toBe(false);
+    // Solo ve comandas con etapas de su rol (CMD-2026-0001) y NO ve costos/márgenes/precios
+    const list = (
+      await app.inject({
+        method: 'GET',
+        url: '/api/comandas',
+        headers: bearer(laser.token),
+      })
+    ).json<ComandaSummary[]>();
+    expect(list).toHaveLength(1);
+    expect(list[0]!.codigoComanda).toBe('CMD-2026-0001');
+    expect('costoMaterialesUsd' in list[0]!).toBe(false);
+    expect('margenPct' in list[0]!).toBe(false);
+    expect('precioVentaUsd' in list[0]!).toBe(false);
+    // notasInternas SÍ es visible para taller/admin
+    expect(list[0]!.notasInternas).toBeTruthy();
 
-    // Tampoco el detalle expone costos en materiales snapshot
-    const detailRes = await app.inject({
-      method: 'GET',
-      url: `/api/comandas/${comandas[0]!.id}`,
-      headers: bearer(armador.token),
-    });
-    expect(detailRes.statusCode).toBe(200);
-    const detail = detailRes.json<ComandaDetail>();
-    expect(detail.materiales.length).toBeGreaterThan(0);
-    for (const mat of detail.materiales) {
-      expect('costoUnitarioSnapshotUsd' in mat).toBe(false);
-      expect('subtotalSnapshotUsd' in mat).toBe(false);
+    // Detalle oculta comprobante y costos en materiales
+    const detail = (
+      await app.inject({
+        method: 'GET',
+        url: `/api/comandas/${list[0]!.id}`,
+        headers: bearer(laser.token),
+      })
+    ).json<ComandaDetail>();
+    expect(detail.adjuntos.every((a) => a.tipo !== 'comprobante')).toBe(true);
+    expect(detail.adjuntos).toHaveLength(2);
+    for (const m of detail.materiales) {
+      expect('costoUnitarioSnapshot' in m).toBe(false);
+      expect('subtotalSnapshot' in m).toBe(false);
     }
 
-    // 403 al intentar actualizar una etapa de otro rol (Instalación = 7000...0005)
-    const forbiddenStage = await app.inject({
-      method: 'PATCH',
-      url: `/api/comandas/${detail.id}/items/70000000-0000-4000-8000-000000000005`,
-      headers: bearer(armador.token),
-      payload: { estado: 'completado' },
-    });
-    expect(forbiddenStage.statusCode).toBe(403);
+    const plotterStage = detail.etapas.find((e) => e.rolCodigo === 'plotter')!;
+    const armadoStage = detail.etapas.find((e) => e.rolCodigo === 'armador')!;
+    const laserStage = detail.etapas.find((e) => e.rolCodigo === 'corte_laser')!;
 
-    // 200 al actualizar su propia etapa (Armado = 7000...0003)
-    const ownStage = await app.inject({
+    // 403 en etapas de Plotter y Armado
+    expect(
+      (
+        await app.inject({
+          method: 'PATCH',
+          url: `/api/comandas/${detail.id}/checklist/${plotterStage.checklist[0]!.id}`,
+          headers: bearer(laser.token),
+          payload: { completado: false },
+        })
+      ).statusCode,
+    ).toBe(403);
+    expect(
+      (
+        await app.inject({
+          method: 'PATCH',
+          url: `/api/comandas/${detail.id}/checklist/${armadoStage.checklist[0]!.id}`,
+          headers: bearer(laser.token),
+          payload: { completado: true },
+        })
+      ).statusCode,
+    ).toBe(403);
+
+    // 200 en check de su propia etapa (Corte láser)
+    const okToggle = await app.inject({
       method: 'PATCH',
-      url: `/api/comandas/${detail.id}/items/70000000-0000-4000-8000-000000000003`,
-      headers: bearer(armador.token),
-      payload: { estado: 'completado', nota: 'LEDs y fuentes probados.' },
+      url: `/api/comandas/${detail.id}/checklist/${laserStage.checklist[0]!.id}`,
+      headers: bearer(laser.token),
+      payload: { completado: true },
     });
-    expect(ownStage.statusCode).toBe(200);
-    expect(ownStage.json<ComandaDetail>().progresoPct).toBe(50);
+    expect(okToggle.statusCode).toBe(200);
+    const updated = okToggle.json<ComandaDetail>();
+    const updatedLaserStage = updated.etapas.find((e) => e.rolCodigo === 'corte_laser')!;
+    expect(updatedLaserStage.estado).toBe('en_proceso');
+    expect(updatedLaserStage.iniciadaAt).toBeTruthy();
+    expect(updatedLaserStage.checklist[0]!.completadoPor).toBe(laser.user.id);
   });
 
-  it('4. Público aislado: expone solo datos públicos y 404 uniforme si no existe', async () => {
+  it('4. Público aislado: CMD-2026-0001 devuelve items, etapas y adjuntos diseno/referencia sin datos privados', async () => {
     const res = await app.inject({
       method: 'GET',
       url: `/api/public/comandas/${encodeURIComponent('  cmd-2026-0001  ')}`,
@@ -261,124 +307,164 @@ describe('Agencia Pugblicidad API (Fastify + SQLite + RBAC)', () => {
     expect(res.statusCode).toBe(200);
 
     const body = res.json<PublicComandaView & Record<string, unknown>>();
-    expect(body.codigo).toBe('CMD-2026-0001');
-    expect(body.estado).toBe('en_progreso');
-    expect(body.progresoPct).toBe(33);
-    expect(body.especificacion3dJson).toBeTruthy();
-    expect(JSON.parse(body.especificacion3dJson!).text).toBe('CAFE CENTRAL');
+    expect(body.codigoComanda).toBe('CMD-2026-0001');
+    expect(body.clienteNombre).toBe('Yeidibeth Esperanza');
+    expect(body.items.some((i) => i.producto === 'Cuadro de fotografía en MDF')).toBe(true);
+    expect(body.etapas.map((e) => e.orden)).toEqual([1, 2, 3, 4]);
+    expect(body.adjuntos).toHaveLength(2);
+    expect(body.adjuntos.every((a) => a.tipo === 'diseno' || a.tipo === 'referencia')).toBe(true);
 
-    // Solo adjuntos con visible_cliente = 1 (de 2 adjuntos de la comanda, solo 1 es público)
-    expect(body.adjuntos).toHaveLength(1);
-    expect(body.adjuntos[0]!.nombre).toContain('Aprobado');
-
-    // Campos sensibles estrictamente ausentes
-    expect('costoDirectoUsd' in body).toBe(false);
+    // Ausencia estricta de datos privados/financieros
+    expect('documento' in body).toBe(false);
+    expect('telefono' in body).toBe(false);
+    expect('email' in body).toBe(false);
+    expect('notasInternas' in body).toBe(false);
+    expect('costoMaterialesUsd' in body).toBe(false);
     expect('margenPct' in body).toBe(false);
     expect('precioVentaUsd' in body).toBe(false);
-    expect('notasInternas' in body).toBe(false);
-    expect('email' in body).toBe(false);
-    expect('telefono' in body).toBe(false);
-    for (const item of body.items) {
-      expect('trabajadorAsignadoId' in item).toBe(false);
-      expect('actualizadoPor' in item).toBe(false);
+
+    for (const etapa of body.etapas) {
+      for (const ck of etapa.checklist) {
+        expect('completadoPor' in ck).toBe(false);
+        expect('completadoPorNombre' in ck).toBe(false);
+      }
+    }
+    for (const adj of body.adjuntos) {
+      expect('subidoPor' in adj).toBe(false);
+      expect('subidoPorNombre' in adj).toBe(false);
     }
 
-    // Código inexistente -> 404
-    const notFoundRes = await app.inject({
+    // Código inexistente -> 404 uniforme
+    const missing = await app.inject({
       method: 'GET',
       url: '/api/public/comandas/CMD-9999-9999',
     });
-    expect(notFoundRes.statusCode).toBe(404);
+    expect(missing.statusCode).toBe(404);
   });
 
-  it('5. Snapshot de costos: modificar costo del catálogo no altera comandas históricas', async () => {
+  it('5. Snapshot de costos: cambiar costo_unitario_actual en materiales NO altera comandas históricas', async () => {
     const admin = await loginAs(app, 'admin', 'Admin123!');
-    const alucobondId = '50000000-0000-4000-8000-000000000001'; // $48/m2
+    const mats = (
+      await app.inject({
+        method: 'GET',
+        url: '/api/materiales',
+        headers: bearer(admin.token),
+      })
+    ).json<MaterialRecord[]>();
+    const mdf = mats.find((m) => m.nombre === 'MDF')!;
+    expect(mdf.costoUnitarioActual).toBe(22);
 
-    // Crear nueva comanda con 10 m2 de Alucobond ($480)
+    // CMD-2026-0001 histórica tiene MDF (2 * $22 = $44) + Vinilo (1.5 * $12 = $18) = $62
+    const cmd1Before = (
+      await app.inject({
+        method: 'GET',
+        url: '/api/comandas/1',
+        headers: bearer(admin.token),
+      })
+    ).json<ComandaDetail>();
+    const mdfLineBefore = cmd1Before.materiales.find((m) => m.materialNombre === 'MDF')!;
+    expect(mdfLineBefore.costoUnitarioSnapshot).toBe(22);
+    expect(cmd1Before.costoMaterialesUsd).toBe(62);
+
+    // Subir costo actual de MDF a $55
+    const patchRes = await app.inject({
+      method: 'PATCH',
+      url: `/api/materiales/${mdf.id}`,
+      headers: bearer(admin.token),
+      payload: { costoUnitarioActual: 55 },
+    });
+    expect(patchRes.statusCode).toBe(200);
+    expect(patchRes.json<MaterialRecord>().costoUnitarioActual).toBe(55);
+
+    // Confirmar snapshot histórico intacto ($22 y $62 total)
+    const cmd1After = (
+      await app.inject({
+        method: 'GET',
+        url: '/api/comandas/1',
+        headers: bearer(admin.token),
+      })
+    ).json<ComandaDetail>();
+    const mdfLineAfter = cmd1After.materiales.find((m) => m.materialNombre === 'MDF')!;
+    expect(mdfLineAfter.costoUnitarioSnapshot).toBe(22);
+    expect(mdfLineAfter.subtotalSnapshot).toBe(44);
+    expect(cmd1After.costoMaterialesUsd).toBe(62);
+
+    // Una comanda nueva SÍ toma el precio nuevo ($55)
+    const newCmdRes = await app.inject({
+      method: 'POST',
+      url: '/api/comandas',
+      headers: bearer(admin.token),
+      payload: {
+        proyectoId: 1,
+        margenPct: 50,
+        items: [{ producto: 'Base MDF Nueva', medida: '60x60 cm', cantidad: 1 }],
+        etapas: [{ rolCodigo: 'corte_laser', nombreEtapa: 'Corte láser', checklist: ['Cortar pieza'] }],
+        materiales: [{ materialId: mdf.id, cantidad: 2 }],
+      },
+    });
+    expect(newCmdRes.statusCode).toBe(201);
+    const newCmd = newCmdRes.json<ComandaDetail>();
+    expect(newCmd.materiales[0]!.costoUnitarioSnapshot).toBe(55);
+    expect(newCmd.costoMaterialesUsd).toBe(110);
+    expect(newCmd.precioVentaUsd).toBe(165);
+  });
+
+  it('6. Cascada checklist -> etapa -> comanda.estado_general y actualización de métricas', async () => {
+    const admin = await loginAs(app, 'admin', 'Admin123!');
+    const laser = await loginAs(app, 'corte_laser', 'Taller123!');
+
+    // Crear comanda con 1 etapa (Corte láser) y 2 checks
     const createRes = await app.inject({
       method: 'POST',
       url: '/api/comandas',
       headers: bearer(admin.token),
       payload: {
-        proyectoId: '40000000-0000-4000-8000-000000000001',
-        titulo: 'Totem ACM Snapshot Test',
-        tipoTrabajo: 'fachada',
-        margenPct: 50,
-        materiales: [{ materialId: alucobondId, cantidad: 10 }],
-        items: [{ titulo: 'Fabricación', rolCodigo: 'fabricador' }],
+        proyectoId: 1,
+        items: [{ producto: 'Llavero MDF', medida: '5x5 cm', cantidad: 50 }],
+        etapas: [
+          {
+            rolCodigo: 'corte_laser',
+            nombreEtapa: 'Corte láser',
+            checklist: ['Configurar potencia', 'Cortar lote 50 unidades'],
+          },
+        ],
       },
     });
     expect(createRes.statusCode).toBe(201);
     const created = createRes.json<ComandaDetail>();
-    expect(created.materiales[0]!.costoUnitarioSnapshotUsd).toBe(48);
-    expect(created.materiales[0]!.subtotalSnapshotUsd).toBe(480);
-    expect(created.costoDirectoUsd).toBe(480);
-    expect(created.precioVentaUsd).toBe(720);
+    expect(created.estadoGeneral).toBe('pendiente');
+    expect(created.progresoPct).toBe(0);
 
-    // Subir precio de Alucobond en el catálogo a $95/m2
-    const patchRes = await app.inject({
-      method: 'PATCH',
-      url: `/api/materiales/${alucobondId}`,
-      headers: bearer(admin.token),
-      payload: { costoUnitarioUsd: 95 },
-    });
-    expect(patchRes.statusCode).toBe(200);
-    expect(patchRes.json<MaterialRecord>().costoUnitarioUsd).toBe(95);
+    const [ck1, ck2] = created.etapas[0]!.checklist;
 
-    // Confirmar que la comanda histórica conserva el snapshot original ($48 y $480)
-    const detailRes = await app.inject({
-      method: 'GET',
-      url: `/api/comandas/${created.id}`,
-      headers: bearer(admin.token),
-    });
-    expect(detailRes.statusCode).toBe(200);
-    const historic = detailRes.json<ComandaDetail>();
-    expect(historic.materiales[0]!.costoUnitarioSnapshotUsd).toBe(48);
-    expect(historic.materiales[0]!.subtotalSnapshotUsd).toBe(480);
-    expect(historic.costoDirectoUsd).toBe(480);
-    expect(historic.precioVentaUsd).toBe(720);
-  });
+    // 1. Marcar primer check -> etapa 'en_proceso', comanda 'en_proceso', progreso 50%
+    const step1 = (
+      await app.inject({
+        method: 'PATCH',
+        url: `/api/comandas/${created.id}/checklist/${ck1!.id}`,
+        headers: bearer(laser.token),
+        payload: { completado: true },
+      })
+    ).json<ComandaDetail>();
+    expect(step1.etapas[0]!.estado).toBe('en_proceso');
+    expect(step1.estadoGeneral).toBe('en_proceso');
+    expect(step1.progresoPct).toBe(50);
 
-  it('6. Checklist + auditoría + métricas: completar ítem recalcula progreso, audita y actualiza métricas', async () => {
-    const admin = await loginAs(app, 'admin', 'Admin123!');
-    const armador = await loginAs(app, 'armador', 'Taller123!');
-    const comandaId = '60000000-0000-4000-8000-000000000001';
-    const armadoItemId = '70000000-0000-4000-8000-000000000003';
+    // 2. Marcar segundo check -> etapa 'completada', comanda 'completada', progreso 100%
+    const step2 = (
+      await app.inject({
+        method: 'PATCH',
+        url: `/api/comandas/${created.id}/checklist/${ck2!.id}`,
+        headers: bearer(laser.token),
+        payload: { completado: true },
+      })
+    ).json<ComandaDetail>();
+    expect(step2.etapas[0]!.estado).toBe('completada');
+    expect(step2.etapas[0]!.completadaAt).toBeTruthy();
+    expect(step2.estadoGeneral).toBe('completada');
+    expect(step2.progresoPct).toBe(100);
 
-    // Armador completa su etapa
-    const patchRes = await app.inject({
-      method: 'PATCH',
-      url: `/api/comandas/${comandaId}/items/${armadoItemId}`,
-      headers: bearer(armador.token),
-      payload: { estado: 'completado', nota: 'Cableado LED certificado.' },
-    });
-    expect(patchRes.statusCode).toBe(200);
-    const updated = patchRes.json<ComandaDetail>();
-    expect(updated.progresoPct).toBe(50);
-
-    const updatedItem = updated.items.find((i) => i.id === armadoItemId)!;
-    expect(updatedItem.estado).toBe('completado');
-    expect(updatedItem.actualizadoPor).toBe(armador.user.id);
-    expect(updatedItem.completadoEn).toBeTruthy();
-
-    // Admin verifica la entrada en auditoría
-    const auditRes = await app.inject({
-      method: 'GET',
-      url: `/api/comandas/${comandaId}/auditoria`,
-      headers: bearer(admin.token),
-    });
-    expect(auditRes.statusCode).toBe(200);
-    const audit = auditRes.json<AuditoriaRecord[]>();
-    expect(audit.length).toBeGreaterThanOrEqual(5);
-    expect(audit[0]!.accion).toBe('item_estado_actualizado');
-    expect(audit[0]!.itemId).toBe(armadoItemId);
-    expect(audit[0]!.estadoAnterior).toBe('en_progreso');
-    expect(audit[0]!.estadoNuevo).toBe('completado');
-    expect(audit[0]!.actorTrabajadorId).toBe(armador.user.id);
-    expect(audit[0]!.detalle).toContain('Cableado LED certificado.');
-
-    // Admin verifica métricas actualizadas por comanda y por trabajador
+    // 3. Admin verifica métricas porComanda, porEmpleado (sesionActiva/ultimoLoginAt) y porRol
     const metricsRes = await app.inject({
       method: 'GET',
       url: '/api/metricas/avance',
@@ -387,13 +473,27 @@ describe('Agencia Pugblicidad API (Fastify + SQLite + RBAC)', () => {
     expect(metricsRes.statusCode).toBe(200);
     const metrics = metricsRes.json<ProgressMetrics>();
 
-    const cafeMetric = metrics.porComanda.find((c) => c.codigo === 'CMD-2026-0001')!;
-    expect(cafeMetric.progresoPct).toBe(50);
-    expect(cafeMetric.itemsCompletados).toBe(3);
+    const cmdMetric = metrics.porComanda.find((c) => c.id === created.id)!;
+    expect(cmdMetric.progresoPct).toBe(100);
+    expect(cmdMetric.estadoGeneral).toBe('completada');
 
-    const armadorMetric = metrics.porTrabajador.find((w) => w.usuario === 'armador')!;
-    expect(armadorMetric.totalAsignados).toBe(1);
-    expect(armadorMetric.completados).toBe(1);
-    expect(armadorMetric.progresoPct).toBe(100);
+    const laserEmpMetric = metrics.porEmpleado.find((e) => e.usuario === 'corte_laser')!;
+    expect(laserEmpMetric.checksCompletados).toBe(2);
+    expect(laserEmpMetric.sesionActiva).toBe(true);
+    expect(laserEmpMetric.ultimoLoginAt).toBeTruthy();
+
+    const laserRolMetric = metrics.porRol.find((r) => r.rolCodigo === 'corte_laser')!;
+    expect(laserRolMetric.etapasCompletadas).toBe(1);
+    expect(laserRolMetric.checksCompletados).toBe(2);
+
+    // 4. Admin marca comanda como entregada
+    const deliveredRes = await app.inject({
+      method: 'PATCH',
+      url: `/api/comandas/${created.id}/estado`,
+      headers: bearer(admin.token),
+      payload: { estadoGeneral: 'entregada' },
+    });
+    expect(deliveredRes.statusCode).toBe(200);
+    expect(deliveredRes.json<ComandaDetail>().estadoGeneral).toBe('entregada');
   });
 });

@@ -1,41 +1,39 @@
 import type { FastifyInstance } from 'fastify';
 import { badRequest } from '../errors.js';
 import type { AuthGuards } from '../middleware/auth.js';
+import type { AuthRepository } from '../repositories/AuthRepository.js';
 import type { CatalogRepository } from '../repositories/CatalogRepository.js';
-import type { ProyectoEstado, RoleCode } from '../types.js';
+import type { RoleCode } from '../types.js';
 import {
   asRecord,
   optionalBoolean,
   optionalEnum,
   optionalNumber,
+  optionalPositiveInt,
   optionalString,
+  parsePositiveIntParam,
   requireNumber,
+  requirePositiveInt,
   requireString,
 } from '../utils/validation.js';
 
-const PROYECTO_ESTADOS: readonly ProyectoEstado[] = [
-  'planificacion',
-  'en_produccion',
-  'instalacion',
-  'completado',
-  'cancelado',
-];
-
 const ROLE_CODES: readonly RoleCode[] = [
   'administrador',
-  'ayudante_auxiliar',
-  'fabricador',
-  'dtf',
-  'disenador',
-  'instalador',
-  'armador',
-  'plotter',
   'atencion_cliente',
+  'disenador',
+  'plotter',
+  'corte_laser',
+  'dtf',
+  'fabricador',
+  'armador',
+  'ayudante_auxiliar',
+  'instalador',
 ];
 
 export function registerCatalogRoutes(
   app: FastifyInstance,
   catalogRepo: CatalogRepository,
+  authRepo: AuthRepository,
   guards: AuthGuards,
 ): void {
   // --- Roles ---
@@ -43,24 +41,23 @@ export function registerCatalogRoutes(
     return catalogRepo.listRoles();
   });
 
-  // --- Trabajadores (solo administrador) ---
-  app.get('/api/trabajadores', { preHandler: guards.requireAdmin }, async () => {
-    return catalogRepo.listTrabajadores();
+  // --- Empleados (solo Admin) ---
+  app.get('/api/empleados', { preHandler: guards.requireAdmin }, async () => {
+    return catalogRepo.listEmpleados();
   });
 
-  app.post('/api/trabajadores', { preHandler: guards.requireAdmin }, async (request, reply) => {
+  app.post('/api/empleados', { preHandler: guards.requireAdmin }, async (request, reply) => {
     const body = asRecord(request.body);
     const password = requireString(body, 'password');
     if (password.length < 6) {
       throw badRequest('La contraseña debe tener al menos 6 caracteres.');
     }
 
-    const created = catalogRepo.createTrabajador({
+    const created = catalogRepo.createEmpleado({
       nombre: requireString(body, 'nombre'),
       usuario: requireString(body, 'usuario'),
-      email: requireString(body, 'email'),
       password,
-      rolId: optionalString(body, 'rolId') ?? undefined,
+      rolId: optionalPositiveInt(body, 'rolId'),
       rolCodigo: optionalEnum(body, 'rolCodigo', ROLE_CODES),
       activo: optionalBoolean(body, 'activo'),
     });
@@ -69,18 +66,29 @@ export function registerCatalogRoutes(
   });
 
   app.patch<{ Params: { id: string } }>(
-    '/api/trabajadores/:id',
+    '/api/empleados/:id',
     { preHandler: guards.requireAdmin },
     async (request) => {
+      const id = parsePositiveIntParam(request.params.id, 'id');
       const body = asRecord(request.body);
-      return catalogRepo.updateTrabajador(request.params.id, {
+      return catalogRepo.updateEmpleado(id, {
         nombre: optionalString(body, 'nombre') ?? undefined,
-        email: optionalString(body, 'email') ?? undefined,
         password: optionalString(body, 'password') ?? undefined,
-        rolId: optionalString(body, 'rolId') ?? undefined,
+        rolId: optionalPositiveInt(body, 'rolId'),
         rolCodigo: optionalEnum(body, 'rolCodigo', ROLE_CODES),
         activo: optionalBoolean(body, 'activo'),
       });
+    },
+  );
+
+  // --- Sesiones (solo Admin) ---
+  app.get<{ Querystring: { limit?: string } }>(
+    '/api/sesiones',
+    { preHandler: guards.requireAdmin },
+    async (request) => {
+      const rawLimit = request.query?.limit;
+      const limit = rawLimit ? Number.parseInt(rawLimit, 10) : 100;
+      return authRepo.listSesiones(Number.isFinite(limit) ? limit : 100);
     },
   );
 
@@ -97,10 +105,9 @@ export function registerCatalogRoutes(
       const body = asRecord(request.body);
       const created = catalogRepo.createCliente({
         nombre: requireString(body, 'nombre'),
-        empresa: optionalString(body, 'empresa'),
+        documento: optionalString(body, 'documento'),
         telefono: optionalString(body, 'telefono'),
         email: optionalString(body, 'email'),
-        notasInternas: optionalString(body, 'notasInternas'),
       });
       return reply.code(201).send(created);
     },
@@ -116,16 +123,11 @@ export function registerCatalogRoutes(
     { preHandler: guards.requireRoles('administrador', 'atencion_cliente') },
     async (request, reply) => {
       const body = asRecord(request.body);
-      const created = catalogRepo.createProyecto(
-        {
-          clienteId: requireString(body, 'clienteId'),
-          nombre: requireString(body, 'nombre'),
-          descripcion: optionalString(body, 'descripcion'),
-          estado: optionalEnum(body, 'estado', PROYECTO_ESTADOS),
-          fechaEntregaEstimada: optionalString(body, 'fechaEntregaEstimada'),
-        },
-        request.authUser!.id,
-      );
+      const created = catalogRepo.createProyecto({
+        clienteId: requirePositiveInt(body, 'clienteId'),
+        nombre: requireString(body, 'nombre'),
+        descripcion: optionalString(body, 'descripcion'),
+      });
       return reply.code(201).send(created);
     },
   );
@@ -138,11 +140,9 @@ export function registerCatalogRoutes(
   app.post('/api/materiales', { preHandler: guards.requireAdmin }, async (request, reply) => {
     const body = asRecord(request.body);
     const created = catalogRepo.createMaterial({
-      codigo: requireString(body, 'codigo'),
       nombre: requireString(body, 'nombre'),
-      categoria: requireString(body, 'categoria'),
       unidad: requireString(body, 'unidad'),
-      costoUnitarioUsd: requireNumber(body, 'costoUnitarioUsd', { min: 0 }),
+      costoUnitarioActual: requireNumber(body, 'costoUnitarioActual', { min: 0 }),
       activo: optionalBoolean(body, 'activo'),
     });
     return reply.code(201).send(created);
@@ -152,12 +152,12 @@ export function registerCatalogRoutes(
     '/api/materiales/:id',
     { preHandler: guards.requireAdmin },
     async (request) => {
+      const id = parsePositiveIntParam(request.params.id, 'id');
       const body = asRecord(request.body);
-      return catalogRepo.updateMaterial(request.params.id, {
+      return catalogRepo.updateMaterial(id, {
         nombre: optionalString(body, 'nombre') ?? undefined,
-        categoria: optionalString(body, 'categoria') ?? undefined,
         unidad: optionalString(body, 'unidad') ?? undefined,
-        costoUnitarioUsd: optionalNumber(body, 'costoUnitarioUsd', { min: 0 }),
+        costoUnitarioActual: optionalNumber(body, 'costoUnitarioActual', { min: 0 }),
         activo: optionalBoolean(body, 'activo'),
       });
     },

@@ -20,7 +20,7 @@ export function registerAuthRoutes(
     const usuario = requireString(body, 'usuario');
     const password = requireString(body, 'password');
 
-    const record = authRepo.findTrabajadorByUsuario(usuario);
+    const record = authRepo.findEmpleadoByUsuario(usuario);
     if (!record || !record.user.activo) {
       throw unauthorized('Credenciales inválidas o usuario inactivo.');
     }
@@ -36,6 +36,7 @@ export function registerAuthRoutes(
 
     return reply.code(200).send({
       token,
+      loginAt: session.loginAt,
       expiresAt: session.expiresAt,
       user: record.user,
     });

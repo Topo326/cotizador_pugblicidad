@@ -80,7 +80,7 @@ export function buildApp(db: SqlDatabase): FastifyInstance {
   registerAuthRoutes(app, authRepo, guards);
   registerPublicRoutes(app, comandaRepo);
   registerComandaRoutes(app, comandaRepo, guards);
-  registerCatalogRoutes(app, catalogRepo, guards);
+  registerCatalogRoutes(app, catalogRepo, authRepo, guards);
   registerMetricsRoutes(app, metricsRepo, guards);
 
   return app;

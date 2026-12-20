@@ -1,55 +1,50 @@
 /**
- * Tipos puros de dominio para el módulo operativo de Agencia Pugblicidad:
- * autenticación/RBAC, clientes, proyectos, materiales, comandas, checklist,
- * adjuntos, auditoría, seguimiento público y métricas de avance.
+ * Tipos puros de dominio para el módulo operativo de Agencia Pugblicidad
+ * (ERD oficial de 12 tablas con IDs enteros y 10 roles incluyendo Corte Láser).
  *
  * NO importa capas externas ni frameworks.
  */
 
 export type RoleCode =
   | 'administrador'
-  | 'ayudante_auxiliar'
-  | 'fabricador'
-  | 'dtf'
+  | 'atencion_cliente'
   | 'disenador'
-  | 'instalador'
-  | 'armador'
   | 'plotter'
-  | 'atencion_cliente';
+  | 'corte_laser'
+  | 'dtf'
+  | 'fabricador'
+  | 'armador'
+  | 'ayudante_auxiliar'
+  | 'instalador';
 
 export interface RoleInfo {
-  id: string;
+  id: number;
   codigo: RoleCode;
   nombre: string;
   descripcion: string | null;
   esAdmin: boolean;
   puedeCrearComandas: boolean;
   puedeVerCostos: boolean;
-  ordenFlujo: number;
-  creadoEn: string;
 }
 
-export interface WorkerSummary {
-  id: string;
-  nombre: string;
-  usuario: string;
-  email: string;
-  rolId: string;
+export interface EmpleadoSummary {
+  id: number;
+  rolId: number;
   rolCodigo: RoleCode;
   rolNombre: string;
+  nombre: string;
+  usuario: string;
   activo: boolean;
-  creadoEn: string;
-  actualizadoEn: string;
+  createdAt: string;
 }
 
 export interface AuthUser {
-  id: string;
-  nombre: string;
-  usuario: string;
-  email: string;
-  rolId: string;
+  id: number;
+  rolId: number;
   rolCodigo: RoleCode;
   rolNombre: string;
+  nombre: string;
+  usuario: string;
   esAdmin: boolean;
   puedeCrearComandas: boolean;
   puedeVerCostos: boolean;
@@ -58,356 +53,333 @@ export interface AuthUser {
 
 export interface LoginResult {
   token: string;
+  loginAt: string;
   expiresAt: string;
   user: AuthUser;
 }
 
-export type ComandaStatus =
+export interface SesionEmpleadoRecord {
+  id: number;
+  empleadoId: number;
+  empleadoNombre: string;
+  empleadoUsuario: string;
+  rolNombre: string;
+  rolCodigo: RoleCode;
+  loginAt: string;
+  logoutAt: string | null;
+  expiresAt: string;
+  activa: boolean;
+}
+
+export type ComandaEstadoGeneral =
   | 'pendiente'
-  | 'en_progreso'
-  | 'lista'
-  | 'entregada'
-  | 'cancelada';
+  | 'en_proceso'
+  | 'completada'
+  | 'entregada';
 
-export type ComandaPriority = 'baja' | 'normal' | 'alta' | 'urgente';
+export type EtapaEstado = 'pendiente' | 'en_proceso' | 'completada';
 
-export type ComandaTipoTrabajo =
-  | 'fachada'
-  | 'corporeos'
-  | 'cajaluz'
-  | 'neon'
-  | 'banner'
-  | 'sticker'
-  | 'pendon'
-  | 'dtf'
-  | 'plotter'
-  | 'otro';
-
-export type ProyectoEstado =
-  | 'planificacion'
-  | 'en_produccion'
-  | 'instalacion'
-  | 'completado'
-  | 'cancelado';
-
-export type ItemStatus = 'pendiente' | 'en_progreso' | 'completado';
-
-export type AttachmentProvider = 'google_drive' | 'dropbox' | 'externo' | 'otro';
-
-export type AttachmentType =
-  | 'arte'
-  | 'plano'
-  | 'foto_sitio'
-  | 'referencia'
-  | 'entrega'
-  | 'otro';
+export type AdjuntoTipo = 'diseno' | 'referencia' | 'comprobante';
 
 export interface ClienteRecord {
-  id: string;
+  id: number;
   nombre: string;
-  empresa: string | null;
+  documento?: string | null;
   telefono?: string | null;
   email?: string | null;
-  notasInternas?: string | null;
-  creadoEn: string;
+  createdAt: string;
 }
 
 export interface ProyectoRecord {
-  id: string;
-  clienteId: string;
+  id: number;
+  clienteId: number;
   clienteNombre: string;
-  codigo: string;
   nombre: string;
   descripcion: string | null;
-  estado: ProyectoEstado;
-  fechaEntregaEstimada: string | null;
-  creadoPor: string | null;
-  creadoEn: string;
+  createdAt: string;
 }
 
 export interface MaterialRecord {
-  id: string;
-  codigo: string;
+  id: number;
   nombre: string;
-  categoria: string;
   unidad: string;
-  costoUnitarioUsd?: number;
+  costoUnitarioActual?: number;
   activo: boolean;
-  actualizadoEn: string;
 }
 
-export interface ComandaItemRecord {
-  id: string;
-  comandaId: string;
-  orden: number;
-  titulo: string;
-  descripcion: string | null;
-  rolId: string;
+export interface ComandaProductItem {
+  id: number;
+  comandaId: number;
+  producto: string;
+  medida: string | null;
+  cantidad: number;
+  especificaciones: string | null;
+}
+
+export interface ComandaChecklistItem {
+  id: number;
+  etapaId: number;
+  descripcion: string;
+  completado: boolean;
+  completadoPor: number | null;
+  completadoPorNombre: string | null;
+  completadoAt: string | null;
+}
+
+export interface ComandaEtapaRecord {
+  id: number;
+  comandaId: number;
+  rolId: number;
   rolCodigo: RoleCode;
   rolNombre: string;
-  trabajadorAsignadoId: string | null;
-  trabajadorAsignadoNombre: string | null;
-  estado: ItemStatus;
-  visibleCliente: boolean;
-  actualizadoPor: string | null;
-  actualizadoPorNombre: string | null;
-  completadoEn: string | null;
-  actualizadoEn: string;
+  nombreEtapa: string;
+  orden: number;
+  estado: EtapaEstado;
+  iniciadaAt: string | null;
+  completadaAt: string | null;
+  checksTotal: number;
+  checksCompletados: number;
+  checklist: ComandaChecklistItem[];
 }
 
 export interface ComandaMaterialRecord {
-  id: string;
-  comandaId: string;
-  materialId: string;
-  materialNombreSnapshot: string;
-  unidadSnapshot: string;
+  id: number;
+  comandaId: number;
+  materialId: number;
+  materialNombre: string;
+  unidad: string;
   cantidad: number;
-  costoUnitarioSnapshotUsd?: number;
-  subtotalSnapshotUsd?: number;
-  creadoEn: string;
+  costoUnitarioSnapshot?: number;
+  subtotalSnapshot?: number;
 }
 
 export interface AdjuntoRecord {
-  id: string;
-  proyectoId: string | null;
-  comandaId: string | null;
-  nombre: string;
-  url: string;
-  proveedor: AttachmentProvider;
-  tipo: AttachmentType;
-  visibleCliente: boolean;
-  subidoPor: string | null;
+  id: number;
+  comandaId: number;
+  nombreArchivo: string;
+  urlExterna: string;
+  tipo: AdjuntoTipo;
+  subidoPor: number | null;
   subidoPorNombre: string | null;
-  creadoEn: string;
-}
-
-export interface AuditoriaRecord {
-  id: string;
-  comandaId: string;
-  itemId: string | null;
-  actorTrabajadorId: string | null;
-  actorNombre: string | null;
-  actorRolCodigo: string;
-  accion: string;
-  estadoAnterior: string | null;
-  estadoNuevo: string | null;
-  detalle: string | null;
-  creadoEn: string;
+  createdAt: string;
 }
 
 export interface ComandaSummary {
-  id: string;
-  codigo: string;
-  proyectoId: string;
-  proyectoCodigo: string;
+  id: number;
+  codigoComanda: string;
+  proyectoId: number;
   proyectoNombre: string;
-  clienteId: string;
+  clienteId: number;
   clienteNombre: string;
-  titulo: string;
-  tipoTrabajo: ComandaTipoTrabajo;
-  estado: ComandaStatus;
-  prioridad: ComandaPriority;
-  resumenPublico: string | null;
-  notasInternas?: string | null;
-  costoDirectoUsd?: number;
+  estadoGeneral: ComandaEstadoGeneral;
+  notasInternas: string | null;
+  itemsResumen: string;
+  progresoPct: number;
+  etapasTotal: number;
+  etapasCompletadas: number;
+  checksTotal: number;
+  checksCompletados: number;
+  costoMaterialesUsd?: number;
   margenPct?: number;
   precioVentaUsd?: number;
-  progresoPct: number;
-  itemsTotal: number;
-  itemsCompletados: number;
-  itemsEnProgreso: number;
-  fechaEntregaEstimada: string | null;
-  creadoPor: string | null;
-  creadoEn: string;
-  actualizadoEn: string;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface ComandaDetail extends ComandaSummary {
   especificacion3dJson: string | null;
-  items: ComandaItemRecord[];
+  items: ComandaProductItem[];
+  etapas: ComandaEtapaRecord[];
   materiales: ComandaMaterialRecord[];
   adjuntos: AdjuntoRecord[];
 }
 
-export interface PublicComandaItem {
-  id: string;
+export interface PublicComandaProductItem {
+  id: number;
+  producto: string;
+  medida: string | null;
+  cantidad: number;
+  especificaciones: string | null;
+}
+
+export interface PublicComandaChecklistItem {
+  descripcion: string;
+  completado: boolean;
+  completadoAt: string | null;
+}
+
+export interface PublicComandaEtapa {
+  id: number;
   orden: number;
-  titulo: string;
-  descripcion: string | null;
-  rolNombre: string;
-  estado: ItemStatus;
-  completadoEn: string | null;
+  nombreEtapa: string;
+  estado: EtapaEstado;
+  iniciadaAt: string | null;
+  completadaAt: string | null;
+  checksTotal: number;
+  checksCompletados: number;
+  checklist: PublicComandaChecklistItem[];
 }
 
 export interface PublicComandaAdjunto {
-  id: string;
-  nombre: string;
-  url: string;
-  proveedor: AttachmentProvider;
-  tipo: AttachmentType;
-  creadoEn: string;
+  nombreArchivo: string;
+  urlExterna: string;
+  tipo: 'diseno' | 'referencia';
+  createdAt: string;
 }
 
 export interface PublicComandaView {
-  codigo: string;
-  titulo: string;
+  codigoComanda: string;
+  estadoGeneral: ComandaEstadoGeneral;
+  progresoPct: number;
   proyectoNombre: string;
   clienteNombre: string;
-  tipoTrabajo: ComandaTipoTrabajo;
-  estado: ComandaStatus;
-  prioridad: ComandaPriority;
-  resumenPublico: string | null;
+  createdAt: string;
+  updatedAt: string;
   especificacion3dJson: string | null;
-  progresoPct: number;
-  fechaEntregaEstimada: string | null;
-  actualizadoEn: string;
-  items: PublicComandaItem[];
+  items: PublicComandaProductItem[];
+  etapas: PublicComandaEtapa[];
   adjuntos: PublicComandaAdjunto[];
 }
 
-export interface CreateComandaItemInput {
-  titulo: string;
-  descripcion?: string | null;
+export interface CreateComandaProductItemInput {
+  producto: string;
+  medida?: string | null;
+  cantidad?: number;
+  especificaciones?: string | null;
+}
+
+export interface CreateComandaEtapaInput {
+  rolId?: number;
   rolCodigo?: RoleCode;
-  rolId?: string;
-  trabajadorAsignadoId?: string | null;
-  visibleCliente?: boolean;
+  nombreEtapa: string;
+  orden?: number;
+  checklist?: string[];
 }
 
 export interface CreateComandaMaterialInput {
-  materialId: string;
+  materialId: number;
   cantidad: number;
 }
 
 export interface CreateAdjuntoInput {
-  nombre: string;
-  url: string;
-  proveedor?: AttachmentProvider;
-  tipo?: AttachmentType;
-  visibleCliente?: boolean;
-  proyectoId?: string | null;
+  nombreArchivo: string;
+  urlExterna: string;
+  tipo: AdjuntoTipo;
 }
 
 export interface CreateComandaInput {
-  proyectoId: string;
-  clienteId?: string;
-  titulo: string;
-  tipoTrabajo: ComandaTipoTrabajo;
-  prioridad?: ComandaPriority;
-  especificacion3dJson?: string | null;
-  resumenPublico?: string | null;
+  proyectoId: number;
+  clienteId?: number;
   notasInternas?: string | null;
-  costoDirectoUsd?: number;
+  especificacion3dJson?: string | null;
   margenPct?: number;
   precioVentaUsd?: number;
-  fechaEntregaEstimada?: string | null;
-  items?: CreateComandaItemInput[];
+  items?: CreateComandaProductItemInput[];
+  etapas?: CreateComandaEtapaInput[];
   materiales?: CreateComandaMaterialInput[];
   adjuntos?: CreateAdjuntoInput[];
 }
 
-export interface CreateMaterialInput {
-  codigo: string;
+export interface CreateClienteInput {
   nombre: string;
-  categoria: string;
+  documento?: string | null;
+  telefono?: string | null;
+  email?: string | null;
+}
+
+export interface CreateProyectoInput {
+  clienteId: number;
+  nombre: string;
+  descripcion?: string | null;
+}
+
+export interface CreateMaterialInput {
+  nombre: string;
   unidad: string;
-  costoUnitarioUsd: number;
+  costoUnitarioActual: number;
   activo?: boolean;
 }
 
 export interface UpdateMaterialInput {
   nombre?: string;
-  categoria?: string;
   unidad?: string;
-  costoUnitarioUsd?: number;
+  costoUnitarioActual?: number;
   activo?: boolean;
 }
 
-export interface CreateClienteInput {
-  nombre: string;
-  empresa?: string | null;
-  telefono?: string | null;
-  email?: string | null;
-  notasInternas?: string | null;
-}
-
-export interface CreateProyectoInput {
-  clienteId: string;
-  nombre: string;
-  descripcion?: string | null;
-  estado?: ProyectoEstado;
-  fechaEntregaEstimada?: string | null;
-}
-
-export interface CreateTrabajadorInput {
+export interface CreateEmpleadoInput {
   nombre: string;
   usuario: string;
-  email: string;
   password: string;
-  rolId?: string;
+  rolId?: number;
   rolCodigo?: RoleCode;
   activo?: boolean;
 }
 
-export interface UpdateTrabajadorInput {
+export interface UpdateEmpleadoInput {
   nombre?: string;
-  email?: string;
   password?: string;
-  rolId?: string;
+  rolId?: number;
   rolCodigo?: RoleCode;
   activo?: boolean;
 }
 
 export interface ProgressMetricsSummary {
   totalComandas: number;
-  comandasEnProgreso: number;
-  comandasListas: number;
+  comandasEnProceso: number;
+  comandasCompletadas: number;
+  comandasEntregadas: number;
   progresoPromedioPct: number;
-  totalItems: number;
-  itemsCompletados: number;
+  totalEtapas: number;
+  etapasCompletadas: number;
+  totalChecks: number;
+  checksCompletados: number;
 }
 
 export interface ProgressByComanda {
-  id: string;
-  codigo: string;
-  titulo: string;
+  id: number;
+  codigoComanda: string;
   proyectoNombre: string;
   clienteNombre: string;
-  estado: ComandaStatus;
-  prioridad: ComandaPriority;
+  estadoGeneral: ComandaEstadoGeneral;
+  itemsResumen: string;
   progresoPct: number;
-  itemsTotal: number;
-  itemsCompletados: number;
-  itemsEnProgreso: number;
+  etapasTotal: number;
+  etapasCompletadas: number;
+  checksTotal: number;
+  checksCompletados: number;
+  costoMaterialesUsd: number;
   precioVentaUsd: number;
+  updatedAt: string;
 }
 
-export interface ProgressByWorker {
-  trabajadorId: string;
+export interface ProgressByEmpleado {
+  empleadoId: number;
   nombre: string;
   usuario: string;
   rolCodigo: RoleCode;
   rolNombre: string;
-  totalAsignados: number;
-  completados: number;
-  enProgreso: number;
-  pendientes: number;
-  progresoPct: number;
+  activo: boolean;
+  checksCompletados: number;
+  etapasDeSuRol: number;
+  ultimoLoginAt: string | null;
+  sesionActiva: boolean;
 }
 
 export interface ProgressByRole {
   rolCodigo: RoleCode;
   rolNombre: string;
-  totalItems: number;
-  completados: number;
-  enProgreso: number;
-  pendientes: number;
+  etapasTotal: number;
+  etapasCompletadas: number;
+  etapasEnProceso: number;
+  checksTotal: number;
+  checksCompletados: number;
   progresoPct: number;
 }
 
 export interface ProgressMetrics {
   resumen: ProgressMetricsSummary;
   porComanda: ProgressByComanda[];
-  porTrabajador: ProgressByWorker[];
+  porEmpleado: ProgressByEmpleado[];
   porRol: ProgressByRole[];
 }

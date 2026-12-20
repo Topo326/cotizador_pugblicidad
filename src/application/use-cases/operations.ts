@@ -1,26 +1,26 @@
 import type {
   AdjuntoRecord,
-  AuditoriaRecord,
   AuthUser,
   ClienteRecord,
   ComandaDetail,
+  ComandaEstadoGeneral,
   ComandaSummary,
   CreateAdjuntoInput,
   CreateClienteInput,
   CreateComandaInput,
+  CreateEmpleadoInput,
   CreateMaterialInput,
   CreateProyectoInput,
-  CreateTrabajadorInput,
-  ItemStatus,
+  EmpleadoSummary,
   LoginResult,
   MaterialRecord,
   ProgressMetrics,
   ProyectoRecord,
   PublicComandaView,
   RoleInfo,
+  SesionEmpleadoRecord,
+  UpdateEmpleadoInput,
   UpdateMaterialInput,
-  UpdateTrabajadorInput,
-  WorkerSummary,
 } from '../../domain/model/operations';
 import type {
   AuthPort,
@@ -95,7 +95,7 @@ export class ListComandas {
 export class GetComandaDetail {
   constructor(private readonly ops: OperationsPort) {}
 
-  execute(id: string): Promise<ComandaDetail> {
+  execute(id: number): Promise<ComandaDetail> {
     return this.ops.getComandaDetail(id);
   }
 }
@@ -108,32 +108,27 @@ export class CreateComanda {
   }
 }
 
-export class UpdateComandaItemStatus {
+export class UpdateComandaEstado {
   constructor(private readonly ops: OperationsPort) {}
 
-  execute(
-    comandaId: string,
-    itemId: string,
-    estado: ItemStatus,
-    nota?: string,
-  ): Promise<ComandaDetail> {
-    return this.ops.updateItemEstado(comandaId, itemId, estado, nota);
+  execute(comandaId: number, estadoGeneral: ComandaEstadoGeneral): Promise<ComandaDetail> {
+    return this.ops.updateComandaEstado(comandaId, estadoGeneral);
+  }
+}
+
+export class ToggleChecklistItem {
+  constructor(private readonly ops: OperationsPort) {}
+
+  execute(comandaId: number, checkId: number, completado: boolean): Promise<ComandaDetail> {
+    return this.ops.toggleChecklistItem(comandaId, checkId, completado);
   }
 }
 
 export class AddComandaAttachment {
   constructor(private readonly ops: OperationsPort) {}
 
-  execute(comandaId: string, input: CreateAdjuntoInput): Promise<AdjuntoRecord> {
+  execute(comandaId: number, input: CreateAdjuntoInput): Promise<AdjuntoRecord> {
     return this.ops.addAdjunto(comandaId, input);
-  }
-}
-
-export class ListComandaAudit {
-  constructor(private readonly ops: OperationsPort) {}
-
-  execute(comandaId: string): Promise<AuditoriaRecord[]> {
-    return this.ops.listAuditoria(comandaId);
   }
 }
 
@@ -150,13 +145,13 @@ export interface CatalogSnapshot {
   clientes: ClienteRecord[];
   proyectos: ProyectoRecord[];
   materiales: MaterialRecord[];
-  trabajadores?: WorkerSummary[];
+  empleados?: EmpleadoSummary[];
 }
 
 export class ListCatalog {
   constructor(private readonly catalog: CatalogPort) {}
 
-  async execute(includeWorkers = false): Promise<CatalogSnapshot> {
+  async execute(includeEmpleados = false): Promise<CatalogSnapshot> {
     const [roles, clientes, proyectos, materiales] = await Promise.all([
       this.catalog.listRoles(),
       this.catalog.listClientes(),
@@ -164,12 +159,44 @@ export class ListCatalog {
       this.catalog.listMateriales(),
     ]);
 
-    if (!includeWorkers) {
+    if (!includeEmpleados) {
       return { roles, clientes, proyectos, materiales };
     }
 
-    const trabajadores = await this.catalog.listTrabajadores();
-    return { roles, clientes, proyectos, materiales, trabajadores };
+    const empleados = await this.catalog.listEmpleados();
+    return { roles, clientes, proyectos, materiales, empleados };
+  }
+}
+
+export class ListEmpleados {
+  constructor(private readonly catalog: CatalogPort) {}
+
+  execute(): Promise<EmpleadoSummary[]> {
+    return this.catalog.listEmpleados();
+  }
+}
+
+export class CreateEmpleado {
+  constructor(private readonly catalog: CatalogPort) {}
+
+  execute(input: CreateEmpleadoInput): Promise<EmpleadoSummary> {
+    return this.catalog.createEmpleado(input);
+  }
+}
+
+export class UpdateEmpleado {
+  constructor(private readonly catalog: CatalogPort) {}
+
+  execute(id: number, input: UpdateEmpleadoInput): Promise<EmpleadoSummary> {
+    return this.catalog.updateEmpleado(id, input);
+  }
+}
+
+export class ListSesiones {
+  constructor(private readonly catalog: CatalogPort) {}
+
+  execute(limit?: number): Promise<SesionEmpleadoRecord[]> {
+    return this.catalog.listSesiones(limit);
   }
 }
 
@@ -196,19 +223,7 @@ export class SaveMaterial {
     return this.catalog.createMaterial(input);
   }
 
-  update(id: string, input: UpdateMaterialInput): Promise<MaterialRecord> {
+  update(id: number, input: UpdateMaterialInput): Promise<MaterialRecord> {
     return this.catalog.updateMaterial(id, input);
-  }
-}
-
-export class SaveTrabajador {
-  constructor(private readonly catalog: CatalogPort) {}
-
-  create(input: CreateTrabajadorInput): Promise<WorkerSummary> {
-    return this.catalog.createTrabajador(input);
-  }
-
-  update(id: string, input: UpdateTrabajadorInput): Promise<WorkerSummary> {
-    return this.catalog.updateTrabajador(id, input);
   }
 }

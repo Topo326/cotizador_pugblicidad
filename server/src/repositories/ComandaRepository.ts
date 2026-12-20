@@ -1,210 +1,232 @@
-import { randomUUID } from 'node:crypto';
 import type { SqlDatabase } from '../db/database.js';
 import { badRequest, forbidden, notFound } from '../errors.js';
 import type {
   AdjuntoRecord,
-  AttachmentProvider,
-  AttachmentType,
-  AuditoriaRecord,
+  AdjuntoTipo,
   AuthUser,
+  ComandaChecklistItem,
   ComandaDetail,
-  ComandaItemRecord,
+  ComandaEstadoGeneral,
+  ComandaEtapaRecord,
   ComandaMaterialRecord,
-  ComandaPriority,
-  ComandaStatus,
+  ComandaProductItem,
   ComandaSummary,
-  ComandaTipoTrabajo,
-  ItemStatus,
+  EtapaEstado,
   PublicComandaAdjunto,
-  PublicComandaItem,
+  PublicComandaEtapa,
+  PublicComandaProductItem,
   PublicComandaView,
   RoleCode,
 } from '../types.js';
 import { roundUsd, validateHttpUrl } from '../utils/validation.js';
 
 interface ComandaRow {
-  id: string;
-  codigo: string;
-  proyecto_id: string;
-  proyecto_codigo: string;
+  id: number;
+  codigo_comanda: string;
+  proyecto_id: number;
   proyecto_nombre: string;
-  cliente_id: string;
+  cliente_id: number;
   cliente_nombre: string;
-  titulo: string;
-  tipo_trabajo: ComandaTipoTrabajo;
-  estado: ComandaStatus;
-  prioridad: ComandaPriority;
-  especificacion_3d_json: string | null;
-  resumen_publico: string | null;
+  estado_general: ComandaEstadoGeneral;
   notas_internas: string | null;
-  costo_directo_usd: number;
+  especificacion_3d_json: string | null;
   margen_pct: number;
   precio_venta_usd: number;
-  progreso_pct: number;
-  items_total: number;
-  items_completados: number;
-  items_en_progreso: number;
-  fecha_entrega_estimada: string | null;
-  creado_por: string | null;
-  creado_en: string;
-  actualizado_en: string;
+  created_at: string;
+  updated_at: string;
+  etapas_total: number;
+  etapas_completadas: number;
+  checks_total: number;
+  checks_completados: number;
+  costo_materiales_usd: number;
 }
 
-interface ComandaItemRow {
-  id: string;
-  comanda_id: string;
-  orden: number;
-  titulo: string;
-  descripcion: string | null;
-  rol_id: string;
+interface ProductItemRow {
+  id: number;
+  comanda_id: number;
+  producto: string;
+  medida: string | null;
+  cantidad: number;
+  especificaciones: string | null;
+}
+
+interface EtapaRow {
+  id: number;
+  comanda_id: number;
+  rol_id: number;
   rol_codigo: RoleCode;
   rol_nombre: string;
-  trabajador_asignado_id: string | null;
-  trabajador_asignado_nombre: string | null;
-  estado: ItemStatus;
-  visible_cliente: number;
-  actualizado_por: string | null;
-  actualizado_por_nombre: string | null;
-  completado_en: string | null;
-  actualizado_en: string;
+  nombre_etapa: string;
+  orden: number;
+  estado: EtapaEstado;
+  iniciada_at: string | null;
+  completada_at: string | null;
+}
+
+interface ChecklistRow {
+  id: number;
+  etapa_id: number;
+  descripcion: string;
+  completado: number;
+  completado_por: number | null;
+  completado_por_nombre: string | null;
+  completado_at: string | null;
 }
 
 interface ComandaMaterialRow {
-  id: string;
-  comanda_id: string;
-  material_id: string;
-  material_nombre_snapshot: string;
-  unidad_snapshot: string;
+  id: number;
+  comanda_id: number;
+  material_id: number;
+  material_nombre: string;
+  unidad: string;
   cantidad: number;
-  costo_unitario_snapshot_usd: number;
-  subtotal_snapshot_usd: number;
-  creado_en: string;
+  costo_unitario_snapshot: number;
 }
 
 interface AdjuntoRow {
-  id: string;
-  proyecto_id: string | null;
-  comanda_id: string | null;
-  nombre: string;
-  url: string;
-  proveedor: AttachmentProvider;
-  tipo: AttachmentType;
-  visible_cliente: number;
-  subido_por: string | null;
+  id: number;
+  comanda_id: number;
+  nombre_archivo: string;
+  url_externa: string;
+  tipo: AdjuntoTipo;
+  subido_por: number | null;
   subido_por_nombre: string | null;
-  creado_en: string;
-}
-
-interface AuditoriaRow {
-  id: string;
-  comanda_id: string;
-  item_id: string | null;
-  actor_trabajador_id: string | null;
-  actor_nombre: string | null;
-  actor_rol_codigo: string;
-  accion: string;
-  estado_anterior: string | null;
-  estado_nuevo: string | null;
-  detalle: string | null;
-  creado_en: string;
+  created_at: string;
 }
 
 interface PublicComandaRow {
-  id: string;
-  codigo: string;
-  titulo: string;
+  id: number;
+  codigo_comanda: string;
+  estado_general: ComandaEstadoGeneral;
   proyecto_nombre: string;
   cliente_nombre: string;
-  tipo_trabajo: ComandaTipoTrabajo;
-  estado: ComandaStatus;
-  prioridad: ComandaPriority;
-  resumen_publico: string | null;
   especificacion_3d_json: string | null;
-  progreso_pct: number;
-  fecha_entrega_estimada: string | null;
-  actualizado_en: string;
+  created_at: string;
+  updated_at: string;
 }
 
-interface MaterialLookupRow {
-  id: string;
-  nombre: string;
-  unidad: string;
-  costo_unitario_usd: number;
+export interface CreateComandaProductItemRepoInput {
+  producto: string;
+  medida?: string | null;
+  cantidad?: number;
+  especificaciones?: string | null;
 }
 
-interface RoleLookupRow {
-  id: string;
-  codigo: RoleCode;
-}
-
-export interface CreateComandaItemRepoInput {
-  titulo: string;
-  descripcion?: string | null;
+export interface CreateComandaEtapaRepoInput {
+  rolId?: number;
   rolCodigo?: RoleCode;
-  rolId?: string;
-  trabajadorAsignadoId?: string | null;
-  visibleCliente?: boolean;
+  nombreEtapa: string;
+  orden?: number;
+  checklist?: string[];
 }
 
 export interface CreateComandaMaterialRepoInput {
-  materialId: string;
+  materialId: number;
   cantidad: number;
 }
 
 export interface CreateAdjuntoRepoInput {
-  nombre: string;
-  url: string;
-  proveedor?: AttachmentProvider;
-  tipo?: AttachmentType;
-  visibleCliente?: boolean;
-  proyectoId?: string | null;
+  nombreArchivo: string;
+  urlExterna: string;
+  tipo: AdjuntoTipo;
 }
 
 export interface CreateComandaRepoInput {
-  proyectoId: string;
-  clienteId?: string;
-  titulo: string;
-  tipoTrabajo: ComandaTipoTrabajo;
-  prioridad?: ComandaPriority;
-  especificacion3dJson?: string | null;
-  resumenPublico?: string | null;
+  proyectoId: number;
+  clienteId?: number;
   notasInternas?: string | null;
-  costoDirectoUsd?: number;
+  especificacion3dJson?: string | null;
   margenPct?: number;
   precioVentaUsd?: number;
-  fechaEntregaEstimada?: string | null;
-  items?: CreateComandaItemRepoInput[];
+  items?: CreateComandaProductItemRepoInput[];
+  etapas?: CreateComandaEtapaRepoInput[];
   materiales?: CreateComandaMaterialRepoInput[];
   adjuntos?: CreateAdjuntoRepoInput[];
 }
 
-function mapComandaSummary(row: ComandaRow, canSeeCosts: boolean): ComandaSummary {
+const COMANDA_SUMMARY_SELECT = `
+  SELECT
+    c.id,
+    c.codigo_comanda,
+    c.proyecto_id,
+    p.nombre AS proyecto_nombre,
+    c.cliente_id,
+    cl.nombre AS cliente_nombre,
+    c.estado_general,
+    c.notas_internas,
+    c.especificacion_3d_json,
+    c.margen_pct,
+    c.precio_venta_usd,
+    c.created_at,
+    c.updated_at,
+    (SELECT COUNT(*) FROM comanda_etapas e WHERE e.comanda_id = c.id) AS etapas_total,
+    (SELECT COUNT(*) FROM comanda_etapas e WHERE e.comanda_id = c.id AND e.estado = 'completada') AS etapas_completadas,
+    (SELECT COUNT(*) FROM comanda_checklist ck INNER JOIN comanda_etapas e ON e.id = ck.etapa_id WHERE e.comanda_id = c.id) AS checks_total,
+    (SELECT COUNT(*) FROM comanda_checklist ck INNER JOIN comanda_etapas e ON e.id = ck.etapa_id WHERE e.comanda_id = c.id AND ck.completado = 1) AS checks_completados,
+    COALESCE((SELECT SUM(cm.cantidad * cm.costo_unitario_snapshot) FROM comanda_materiales cm WHERE cm.comanda_id = c.id), 0) AS costo_materiales_usd
+  FROM comandas c
+  INNER JOIN proyectos p ON p.id = c.proyecto_id
+  INNER JOIN clientes cl ON cl.id = c.cliente_id
+`;
+
+export function computeComandaProgressPct(
+  checksTotal: number,
+  checksCompletados: number,
+  etapasTotal: number,
+  etapasCompletadas: number,
+): number {
+  if (checksTotal > 0) {
+    return Math.round((checksCompletados / checksTotal) * 100);
+  }
+  if (etapasTotal > 0) {
+    return Math.round((etapasCompletadas / etapasTotal) * 100);
+  }
+  return 0;
+}
+
+export function buildItemsResumen(items: ReadonlyArray<{ producto: string; medida: string | null; cantidad: number }>): string {
+  return items
+    .map((item) => {
+      const medida = item.medida ? ` (${item.medida})` : '';
+      return `${item.cantidad}x ${item.producto}${medida}`;
+    })
+    .join(', ');
+}
+
+function mapComandaSummary(
+  row: ComandaRow,
+  itemsResumen: string,
+  canSeeCosts: boolean,
+): ComandaSummary {
+  const progresoPct = computeComandaProgressPct(
+    row.checks_total,
+    row.checks_completados,
+    row.etapas_total,
+    row.etapas_completadas,
+  );
+
   const summary: ComandaSummary = {
     id: row.id,
-    codigo: row.codigo,
+    codigoComanda: row.codigo_comanda,
     proyectoId: row.proyecto_id,
-    proyectoCodigo: row.proyecto_codigo,
     proyectoNombre: row.proyecto_nombre,
     clienteId: row.cliente_id,
     clienteNombre: row.cliente_nombre,
-    titulo: row.titulo,
-    tipoTrabajo: row.tipo_trabajo,
-    estado: row.estado,
-    prioridad: row.prioridad,
-    resumenPublico: row.resumen_publico,
-    progresoPct: row.progreso_pct,
-    itemsTotal: row.items_total,
-    itemsCompletados: row.items_completados,
-    itemsEnProgreso: row.items_en_progreso,
-    fechaEntregaEstimada: row.fecha_entrega_estimada,
-    creadoPor: row.creado_por,
-    creadoEn: row.creado_en,
-    actualizadoEn: row.actualizado_en,
+    estadoGeneral: row.estado_general,
+    // notas_internas: visible para taller/admin, NUNCA al cliente público
+    notasInternas: row.notas_internas,
+    itemsResumen,
+    progresoPct,
+    etapasTotal: row.etapas_total,
+    etapasCompletadas: row.etapas_completadas,
+    checksTotal: row.checks_total,
+    checksCompletados: row.checks_completados,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
   };
 
   if (canSeeCosts) {
-    summary.notasInternas = row.notas_internas;
-    summary.costoDirectoUsd = row.costo_directo_usd;
+    summary.costoMaterialesUsd = roundUsd(row.costo_materiales_usd);
     summary.margenPct = row.margen_pct;
     summary.precioVentaUsd = row.precio_venta_usd;
   }
@@ -212,136 +234,49 @@ function mapComandaSummary(row: ComandaRow, canSeeCosts: boolean): ComandaSummar
   return summary;
 }
 
-function mapComandaItem(row: ComandaItemRow): ComandaItemRecord {
-  return {
-    id: row.id,
-    comandaId: row.comanda_id,
-    orden: row.orden,
-    titulo: row.titulo,
-    descripcion: row.descripcion,
-    rolId: row.rol_id,
-    rolCodigo: row.rol_codigo,
-    rolNombre: row.rol_nombre,
-    trabajadorAsignadoId: row.trabajador_asignado_id,
-    trabajadorAsignadoNombre: row.trabajador_asignado_nombre,
-    estado: row.estado,
-    visibleCliente: row.visible_cliente === 1,
-    actualizadoPor: row.actualizado_por,
-    actualizadoPorNombre: row.actualizado_por_nombre,
-    completadoEn: row.completado_en,
-    actualizadoEn: row.actualizado_en,
-  };
-}
-
-function mapComandaMaterial(
-  row: ComandaMaterialRow,
-  canSeeCosts: boolean,
-): ComandaMaterialRecord {
-  const rec: ComandaMaterialRecord = {
-    id: row.id,
-    comandaId: row.comanda_id,
-    materialId: row.material_id,
-    materialNombreSnapshot: row.material_nombre_snapshot,
-    unidadSnapshot: row.unidad_snapshot,
-    cantidad: row.cantidad,
-    creadoEn: row.creado_en,
-  };
-
-  if (canSeeCosts) {
-    rec.costoUnitarioSnapshotUsd = row.costo_unitario_snapshot_usd;
-    rec.subtotalSnapshotUsd = row.subtotal_snapshot_usd;
-  }
-
-  return rec;
-}
-
-function mapAdjunto(row: AdjuntoRow): AdjuntoRecord {
-  return {
-    id: row.id,
-    proyectoId: row.proyecto_id,
-    comandaId: row.comanda_id,
-    nombre: row.nombre,
-    url: row.url,
-    proveedor: row.proveedor,
-    tipo: row.tipo,
-    visibleCliente: row.visible_cliente === 1,
-    subidoPor: row.subido_por,
-    subidoPorNombre: row.subido_por_nombre,
-    creadoEn: row.creado_en,
-  };
-}
-
-function mapAuditoria(row: AuditoriaRow): AuditoriaRecord {
-  return {
-    id: row.id,
-    comandaId: row.comanda_id,
-    itemId: row.item_id,
-    actorTrabajadorId: row.actor_trabajador_id,
-    actorNombre: row.actor_nombre,
-    actorRolCodigo: row.actor_rol_codigo,
-    accion: row.accion,
-    estadoAnterior: row.estado_anterior,
-    estadoNuevo: row.estado_nuevo,
-    detalle: row.detalle,
-    creadoEn: row.creado_en,
-  };
-}
-
-const COMANDA_SUMMARY_SELECT = `
-  SELECT
-    c.id,
-    c.codigo,
-    c.proyecto_id,
-    p.codigo AS proyecto_codigo,
-    p.nombre AS proyecto_nombre,
-    c.cliente_id,
-    cl.nombre AS cliente_nombre,
-    c.titulo,
-    c.tipo_trabajo,
-    c.estado,
-    c.prioridad,
-    c.especificacion_3d_json,
-    c.resumen_publico,
-    c.notas_internas,
-    c.costo_directo_usd,
-    c.margen_pct,
-    c.precio_venta_usd,
-    c.progreso_pct,
-    (SELECT COUNT(*) FROM comanda_items ci WHERE ci.comanda_id = c.id) AS items_total,
-    (SELECT COUNT(*) FROM comanda_items ci WHERE ci.comanda_id = c.id AND ci.estado = 'completado') AS items_completados,
-    (SELECT COUNT(*) FROM comanda_items ci WHERE ci.comanda_id = c.id AND ci.estado = 'en_progreso') AS items_en_progreso,
-    c.fecha_entrega_estimada,
-    c.creado_por,
-    c.creado_en,
-    c.actualizado_en
-  FROM comandas c
-  INNER JOIN proyectos p ON p.id = c.proyecto_id
-  INNER JOIN clientes cl ON cl.id = c.cliente_id
-`;
-
-function computeComandaProgress(items: ReadonlyArray<{ estado: ItemStatus }>): {
-  progresoPct: number;
-  computedStatus: ComandaStatus;
-} {
-  if (items.length === 0) {
-    return { progresoPct: 0, computedStatus: 'pendiente' };
-  }
-  const completados = items.filter((i) => i.estado === 'completado').length;
-  const enProgreso = items.filter((i) => i.estado === 'en_progreso').length;
-  const progresoPct = Math.round((completados / items.length) * 100);
-
-  let computedStatus: ComandaStatus = 'pendiente';
-  if (completados === items.length) {
-    computedStatus = 'lista';
-  } else if (completados > 0 || enProgreso > 0) {
-    computedStatus = 'en_progreso';
-  }
-
-  return { progresoPct, computedStatus };
-}
-
 export class ComandaRepository {
   constructor(private readonly db: SqlDatabase) {}
+
+  private loadItemsResumenMap(comandaIds: number[]): Map<number, string> {
+    const map = new Map<number, string>();
+    if (comandaIds.length === 0) return map;
+
+    const placeholders = comandaIds.map(() => '?').join(', ');
+    const rows = this.db
+      .prepare<ProductItemRow, number[]>(
+        `SELECT id, comanda_id, producto, medida, cantidad, especificaciones
+         FROM comanda_items
+         WHERE comanda_id IN (${placeholders})
+         ORDER BY id ASC`,
+      )
+      .all(...comandaIds);
+
+    const grouped = new Map<number, ProductItemRow[]>();
+    for (const row of rows) {
+      const list = grouped.get(row.comanda_id) ?? [];
+      list.push(row);
+      grouped.set(row.comanda_id, list);
+    }
+
+    for (const [id, list] of grouped.entries()) {
+      map.set(id, buildItemsResumen(list));
+    }
+    return map;
+  }
+
+  private assertEmployeeHasAccess(comandaId: number, user: AuthUser): void {
+    if (user.esAdmin || user.puedeCrearComandas) return;
+    const assigned = this.db
+      .prepare<{ cnt: number }, [number, number]>(
+        `SELECT COUNT(*) AS cnt
+         FROM comanda_etapas
+         WHERE comanda_id = ? AND rol_id = ?`,
+      )
+      .get(comandaId, user.rolId);
+    if (!assigned || assigned.cnt === 0) {
+      throw forbidden('No tienes etapas asignadas en esta comanda.');
+    }
+  }
 
   listComandas(user: AuthUser): ComandaSummary[] {
     const canSeeAll = user.esAdmin || user.puedeCrearComandas;
@@ -349,27 +284,29 @@ export class ComandaRepository {
       ? this.db
           .prepare<ComandaRow>(
             `${COMANDA_SUMMARY_SELECT}
-             ORDER BY c.actualizado_en DESC, c.codigo DESC`,
+             ORDER BY c.updated_at DESC, c.id DESC`,
           )
           .all()
       : this.db
-          .prepare<ComandaRow, [string, string]>(
+          .prepare<ComandaRow, [number]>(
             `${COMANDA_SUMMARY_SELECT}
              WHERE EXISTS (
-               SELECT 1 FROM comanda_items ci
-               WHERE ci.comanda_id = c.id
-                 AND (ci.rol_id = ? OR ci.trabajador_asignado_id = ?)
+               SELECT 1 FROM comanda_etapas e
+               WHERE e.comanda_id = c.id AND e.rol_id = ?
              )
-             ORDER BY c.actualizado_en DESC, c.codigo DESC`,
+             ORDER BY c.updated_at DESC, c.id DESC`,
           )
-          .all(user.rolId, user.id);
+          .all(user.rolId);
 
-    return rows.map((row) => mapComandaSummary(row, user.puedeVerCostos));
+    const resumenMap = this.loadItemsResumenMap(rows.map((r) => r.id));
+    return rows.map((row) =>
+      mapComandaSummary(row, resumenMap.get(row.id) ?? '', user.puedeVerCostos),
+    );
   }
 
-  getComandaDetail(id: string, user: AuthUser): ComandaDetail {
+  getComandaDetail(id: number, user: AuthUser): ComandaDetail {
     const row = this.db
-      .prepare<ComandaRow, [string]>(
+      .prepare<ComandaRow, [number]>(
         `${COMANDA_SUMMARY_SELECT}
          WHERE c.id = ?
          LIMIT 1`,
@@ -380,73 +317,149 @@ export class ComandaRepository {
       throw notFound('Comanda no encontrada.');
     }
 
-    const canSeeAll = user.esAdmin || user.puedeCrearComandas;
-    if (!canSeeAll) {
-      const hasAssignment = this.db
-        .prepare<{ cnt: number }, [string, string, string]>(
-          `SELECT COUNT(*) AS cnt FROM comanda_items
-           WHERE comanda_id = ? AND (rol_id = ? OR trabajador_asignado_id = ?)`,
-        )
-        .get(id, user.rolId, user.id);
+    this.assertEmployeeHasAccess(id, user);
 
-      if (!hasAssignment || hasAssignment.cnt === 0) {
-        throw forbidden('No tienes etapas asignadas en esta comanda.');
-      }
+    const items = this.db
+      .prepare<ProductItemRow, [number]>(
+        `SELECT id, comanda_id, producto, medida, cantidad, especificaciones
+         FROM comanda_items
+         WHERE comanda_id = ?
+         ORDER BY id ASC`,
+      )
+      .all(id)
+      .map(
+        (item): ComandaProductItem => ({
+          id: item.id,
+          comandaId: item.comanda_id,
+          producto: item.producto,
+          medida: item.medida,
+          cantidad: item.cantidad,
+          especificaciones: item.especificaciones,
+        }),
+      );
+
+    const etapaRows = this.db
+      .prepare<EtapaRow, [number]>(
+        `SELECT
+           e.id, e.comanda_id, e.rol_id,
+           r.codigo AS rol_codigo, r.nombre AS rol_nombre,
+           e.nombre_etapa, e.orden, e.estado, e.iniciada_at, e.completada_at
+         FROM comanda_etapas e
+         INNER JOIN roles r ON r.id = e.rol_id
+         WHERE e.comanda_id = ?
+         ORDER BY e.orden ASC, e.id ASC`,
+      )
+      .all(id);
+
+    const checkRows = this.db
+      .prepare<ChecklistRow, [number]>(
+        `SELECT
+           ck.id, ck.etapa_id, ck.descripcion, ck.completado,
+           ck.completado_por, emp.nombre AS completado_por_nombre,
+           ck.completado_at
+         FROM comanda_checklist ck
+         INNER JOIN comanda_etapas e ON e.id = ck.etapa_id
+         LEFT JOIN empleados emp ON emp.id = ck.completado_por
+         WHERE e.comanda_id = ?
+         ORDER BY ck.id ASC`,
+      )
+      .all(id);
+
+    const checksByEtapa = new Map<number, ComandaChecklistItem[]>();
+    for (const ck of checkRows) {
+      const list = checksByEtapa.get(ck.etapa_id) ?? [];
+      list.push({
+        id: ck.id,
+        etapaId: ck.etapa_id,
+        descripcion: ck.descripcion,
+        completado: ck.completado === 1,
+        completadoPor: ck.completado_por,
+        completadoPorNombre: ck.completado_por_nombre,
+        completadoAt: ck.completado_at,
+      });
+      checksByEtapa.set(ck.etapa_id, list);
     }
 
-    const itemRows = this.db
-      .prepare<ComandaItemRow, [string]>(
-        `SELECT
-           ci.id, ci.comanda_id, ci.orden, ci.titulo, ci.descripcion,
-           ci.rol_id, r.codigo AS rol_codigo, r.nombre AS rol_nombre,
-           ci.trabajador_asignado_id, tw.nombre AS trabajador_asignado_nombre,
-           ci.estado, ci.visible_cliente,
-           ci.actualizado_por, tu.nombre AS actualizado_por_nombre,
-           ci.completado_en, ci.actualizado_en
-         FROM comanda_items ci
-         INNER JOIN roles r ON r.id = ci.rol_id
-         LEFT JOIN trabajadores tw ON tw.id = ci.trabajador_asignado_id
-         LEFT JOIN trabajadores tu ON tu.id = ci.actualizado_por
-         WHERE ci.comanda_id = ?
-         ORDER BY ci.orden ASC`,
-      )
-      .all(id);
+    const etapas: ComandaEtapaRecord[] = etapaRows.map((e) => {
+      const checklist = checksByEtapa.get(e.id) ?? [];
+      return {
+        id: e.id,
+        comandaId: e.comanda_id,
+        rolId: e.rol_id,
+        rolCodigo: e.rol_codigo,
+        rolNombre: e.rol_nombre,
+        nombreEtapa: e.nombre_etapa,
+        orden: e.orden,
+        estado: e.estado,
+        iniciadaAt: e.iniciada_at,
+        completadaAt: e.completada_at,
+        checksTotal: checklist.length,
+        checksCompletados: checklist.filter((c) => c.completado).length,
+        checklist,
+      };
+    });
 
-    const materialRows = this.db
-      .prepare<ComandaMaterialRow, [string]>(
+    const materiales: ComandaMaterialRecord[] = this.db
+      .prepare<ComandaMaterialRow, [number]>(
         `SELECT
-           id, comanda_id, material_id, material_nombre_snapshot, unidad_snapshot,
-           cantidad, costo_unitario_snapshot_usd, subtotal_snapshot_usd, creado_en
-         FROM comanda_materiales
-         WHERE comanda_id = ?
-         ORDER BY creado_en ASC, id ASC`,
+           cm.id, cm.comanda_id, cm.material_id,
+           m.nombre AS material_nombre, m.unidad,
+           cm.cantidad, cm.costo_unitario_snapshot
+         FROM comanda_materiales cm
+         INNER JOIN materiales m ON m.id = cm.material_id
+         WHERE cm.comanda_id = ?
+         ORDER BY cm.id ASC`,
       )
-      .all(id);
+      .all(id)
+      .map((mat) => {
+        const rec: ComandaMaterialRecord = {
+          id: mat.id,
+          comandaId: mat.comanda_id,
+          materialId: mat.material_id,
+          materialNombre: mat.material_nombre,
+          unidad: mat.unidad,
+          cantidad: mat.cantidad,
+        };
+        if (user.puedeVerCostos) {
+          rec.costoUnitarioSnapshot = mat.costo_unitario_snapshot;
+          rec.subtotalSnapshot = roundUsd(mat.cantidad * mat.costo_unitario_snapshot);
+        }
+        return rec;
+      });
 
-    const adjuntoRows = this.db
-      .prepare<AdjuntoRow, [string, string]>(
+    const canSeeComprobantes = user.esAdmin || user.puedeCrearComandas;
+    const adjuntos: AdjuntoRecord[] = this.db
+      .prepare<AdjuntoRow, [number]>(
         `SELECT
-           a.id, a.proyecto_id, a.comanda_id, a.nombre, a.url, a.proveedor, a.tipo,
-           a.visible_cliente, a.subido_por, t.nombre AS subido_por_nombre, a.creado_en
+           a.id, a.comanda_id, a.nombre_archivo, a.url_externa, a.tipo,
+           a.subido_por, emp.nombre AS subido_por_nombre, a.created_at
          FROM adjuntos a
-         LEFT JOIN trabajadores t ON t.id = a.subido_por
-         WHERE a.comanda_id = ? OR (a.proyecto_id = ? AND a.comanda_id IS NULL)
-         ORDER BY a.creado_en ASC`,
+         LEFT JOIN empleados emp ON emp.id = a.subido_por
+         WHERE a.comanda_id = ?
+         ORDER BY a.created_at ASC, a.id ASC`,
       )
-      .all(id, row.proyecto_id);
+      .all(id)
+      .filter((adj) => canSeeComprobantes || adj.tipo !== 'comprobante')
+      .map((adj) => ({
+        id: adj.id,
+        comandaId: adj.comanda_id,
+        nombreArchivo: adj.nombre_archivo,
+        urlExterna: adj.url_externa,
+        tipo: adj.tipo,
+        subidoPor: adj.subido_por,
+        subidoPorNombre: adj.subido_por_nombre,
+        createdAt: adj.created_at,
+      }));
 
-    const visibleAdjuntos = canSeeAll
-      ? adjuntoRows
-      : adjuntoRows.filter((adj) => adj.comanda_id === id || adj.visible_cliente === 1);
-
-    const summary = mapComandaSummary(row, user.puedeVerCostos);
+    const summary = mapComandaSummary(row, buildItemsResumen(items), user.puedeVerCostos);
 
     return {
       ...summary,
       especificacion3dJson: row.especificacion_3d_json,
-      items: itemRows.map(mapComandaItem),
-      materiales: materialRows.map((m) => mapComandaMaterial(m, user.puedeVerCostos)),
-      adjuntos: visibleAdjuntos.map(mapAdjunto),
+      items,
+      etapas,
+      materiales,
+      adjuntos,
     };
   }
 
@@ -458,137 +471,197 @@ export class ComandaRepository {
       .prepare<PublicComandaRow, [string]>(
         `SELECT
            c.id,
-           c.codigo,
-           c.titulo,
+           c.codigo_comanda,
+           c.estado_general,
            p.nombre AS proyecto_nombre,
            cl.nombre AS cliente_nombre,
-           c.tipo_trabajo,
-           c.estado,
-           c.prioridad,
-           c.resumen_publico,
            c.especificacion_3d_json,
-           c.progreso_pct,
-           c.fecha_entrega_estimada,
-           c.actualizado_en
+           c.created_at,
+           c.updated_at
          FROM comandas c
          INNER JOIN proyectos p ON p.id = c.proyecto_id
          INNER JOIN clientes cl ON cl.id = c.cliente_id
-         WHERE UPPER(TRIM(c.codigo)) = ?
+         WHERE UPPER(TRIM(c.codigo_comanda)) = ?
          LIMIT 1`,
       )
       .get(normalized);
 
     if (!row) return null;
 
-    const items = this.db
+    const items: PublicComandaProductItem[] = this.db
       .prepare<
         {
-          id: string;
-          orden: number;
-          titulo: string;
-          descripcion: string | null;
-          rol_nombre: string;
-          estado: ItemStatus;
-          completado_en: string | null;
+          id: number;
+          producto: string;
+          medida: string | null;
+          cantidad: number;
+          especificaciones: string | null;
         },
-        [string]
+        [number]
       >(
-        `SELECT
-           ci.id, ci.orden, ci.titulo, ci.descripcion,
-           r.nombre AS rol_nombre, ci.estado, ci.completado_en
-         FROM comanda_items ci
-         INNER JOIN roles r ON r.id = ci.rol_id
-         WHERE ci.comanda_id = ? AND ci.visible_cliente = 1
-         ORDER BY ci.orden ASC`,
+        `SELECT id, producto, medida, cantidad, especificaciones
+         FROM comanda_items
+         WHERE comanda_id = ?
+         ORDER BY id ASC`,
       )
       .all(row.id)
-      .map(
-        (item): PublicComandaItem => ({
-          id: item.id,
-          orden: item.orden,
-          titulo: item.titulo,
-          descripcion: item.descripcion,
-          rolNombre: item.rol_nombre,
-          estado: item.estado,
-          completadoEn: item.completado_en,
-        }),
-      );
+      .map((item) => ({
+        id: item.id,
+        producto: item.producto,
+        medida: item.medida,
+        cantidad: item.cantidad,
+        especificaciones: item.especificaciones,
+      }));
 
-    const adjuntos = this.db
+    const etapaRows = this.db
       .prepare<
         {
-          id: string;
-          nombre: string;
-          url: string;
-          proveedor: AttachmentProvider;
-          tipo: AttachmentType;
-          creado_en: string;
+          id: number;
+          orden: number;
+          nombre_etapa: string;
+          estado: EtapaEstado;
+          iniciada_at: string | null;
+          completada_at: string | null;
         },
-        [string]
+        [number]
       >(
-        `SELECT id, nombre, url, proveedor, tipo, creado_en
+        `SELECT id, orden, nombre_etapa, estado, iniciada_at, completada_at
+         FROM comanda_etapas
+         WHERE comanda_id = ?
+         ORDER BY orden ASC, id ASC`,
+      )
+      .all(row.id);
+
+    const checkRows = this.db
+      .prepare<
+        {
+          etapa_id: number;
+          descripcion: string;
+          completado: number;
+          completado_at: string | null;
+        },
+        [number]
+      >(
+        `SELECT ck.etapa_id, ck.descripcion, ck.completado, ck.completado_at
+         FROM comanda_checklist ck
+         INNER JOIN comanda_etapas e ON e.id = ck.etapa_id
+         WHERE e.comanda_id = ?
+         ORDER BY ck.id ASC`,
+      )
+      .all(row.id);
+
+    const checksByEtapa = new Map<
+      number,
+      Array<{ descripcion: string; completado: boolean; completadoAt: string | null }>
+    >();
+    let totalChecks = 0;
+    let totalChecksDone = 0;
+
+    for (const ck of checkRows) {
+      totalChecks += 1;
+      const done = ck.completado === 1;
+      if (done) totalChecksDone += 1;
+      const list = checksByEtapa.get(ck.etapa_id) ?? [];
+      list.push({
+        descripcion: ck.descripcion,
+        completado: done,
+        completadoAt: ck.completado_at,
+      });
+      checksByEtapa.set(ck.etapa_id, list);
+    }
+
+    const etapas: PublicComandaEtapa[] = etapaRows.map((e) => {
+      const checklist = checksByEtapa.get(e.id) ?? [];
+      return {
+        id: e.id,
+        orden: e.orden,
+        nombreEtapa: e.nombre_etapa,
+        estado: e.estado,
+        iniciadaAt: e.iniciada_at,
+        completadaAt: e.completada_at,
+        checksTotal: checklist.length,
+        checksCompletados: checklist.filter((c) => c.completado).length,
+        checklist,
+      };
+    });
+
+    const adjuntos: PublicComandaAdjunto[] = this.db
+      .prepare<
+        {
+          nombre_archivo: string;
+          url_externa: string;
+          tipo: 'diseno' | 'referencia';
+          created_at: string;
+        },
+        [number]
+      >(
+        `SELECT nombre_archivo, url_externa, tipo, created_at
          FROM adjuntos
-         WHERE comanda_id = ? AND visible_cliente = 1
-         ORDER BY creado_en ASC`,
+         WHERE comanda_id = ? AND tipo IN ('diseno', 'referencia')
+         ORDER BY created_at ASC, id ASC`,
       )
       .all(row.id)
-      .map(
-        (adj): PublicComandaAdjunto => ({
-          id: adj.id,
-          nombre: adj.nombre,
-          url: adj.url,
-          proveedor: adj.proveedor,
-          tipo: adj.tipo,
-          creadoEn: adj.creado_en,
-        }),
-      );
+      .map((adj) => ({
+        nombreArchivo: adj.nombre_archivo,
+        urlExterna: adj.url_externa,
+        tipo: adj.tipo,
+        createdAt: adj.created_at,
+      }));
+
+    const etapasCompletadas = etapas.filter((e) => e.estado === 'completada').length;
+    const progresoPct = computeComandaProgressPct(
+      totalChecks,
+      totalChecksDone,
+      etapas.length,
+      etapasCompletadas,
+    );
 
     return {
-      codigo: row.codigo,
-      titulo: row.titulo,
+      codigoComanda: row.codigo_comanda,
+      estadoGeneral: row.estado_general,
+      progresoPct,
       proyectoNombre: row.proyecto_nombre,
       clienteNombre: row.cliente_nombre,
-      tipoTrabajo: row.tipo_trabajo,
-      estado: row.estado,
-      prioridad: row.prioridad,
-      resumenPublico: row.resumen_publico,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
       especificacion3dJson: row.especificacion_3d_json,
-      progresoPct: row.progreso_pct,
-      fechaEntregaEstimada: row.fecha_entrega_estimada,
-      actualizadoEn: row.actualizado_en,
       items,
+      etapas,
       adjuntos,
     };
   }
 
-  private nextComandaCodigo(): string {
+  private nextCodigoComanda(): string {
     const year = new Date().getUTCFullYear();
     const prefix = `CMD-${year}-`;
     const row = this.db
-      .prepare<{ codigo: string }, [string]>(
-        `SELECT codigo FROM comandas WHERE codigo LIKE ? ORDER BY codigo DESC LIMIT 1`,
+      .prepare<{ codigo_comanda: string }, [string]>(
+        `SELECT codigo_comanda FROM comandas
+         WHERE codigo_comanda LIKE ?
+         ORDER BY codigo_comanda DESC
+         LIMIT 1`,
       )
       .get(`${prefix}%`);
 
     let nextNum = 1;
     if (row) {
-      const tail = Number.parseInt(row.codigo.slice(prefix.length), 10);
+      const tail = Number.parseInt(row.codigo_comanda.slice(prefix.length), 10);
       if (Number.isFinite(tail)) nextNum = tail + 1;
     }
     return `${prefix}${String(nextNum).padStart(4, '0')}`;
   }
 
-  private resolveRoleId(rolId?: string, rolCodigo?: RoleCode): string {
-    if (rolId) {
+  private resolveRoleId(rolId?: number, rolCodigo?: RoleCode): number {
+    if (rolId !== undefined) {
       const row = this.db
-        .prepare<RoleLookupRow, [string]>('SELECT id, codigo FROM roles WHERE id = ?')
+        .prepare<{ id: number }, [number]>('SELECT id FROM roles WHERE id = ?')
         .get(rolId);
       if (!row) throw badRequest('El rol de etapa especificado no existe.');
       return row.id;
     }
-    if (rolCodigo) {
+    if (rolCodigo !== undefined) {
       const row = this.db
-        .prepare<RoleLookupRow, [string]>('SELECT id, codigo FROM roles WHERE codigo = ?')
+        .prepare<{ id: number }, [string]>('SELECT id FROM roles WHERE codigo = ?')
         .get(rolCodigo);
       if (!row) throw badRequest(`El rol "${rolCodigo}" no existe.`);
       return row.id;
@@ -598,7 +671,7 @@ export class ComandaRepository {
 
   createComanda(input: CreateComandaRepoInput, actor: AuthUser): ComandaDetail {
     const proyecto = this.db
-      .prepare<{ id: string; cliente_id: string }, [string]>(
+      .prepare<{ id: number; cliente_id: number }, [number]>(
         'SELECT id, cliente_id FROM proyectos WHERE id = ?',
       )
       .get(input.proyectoId);
@@ -609,31 +682,25 @@ export class ComandaRepository {
 
     const clienteId = input.clienteId ?? proyecto.cliente_id;
     const clienteExists = this.db
-      .prepare<{ id: string }, [string]>('SELECT id FROM clientes WHERE id = ?')
+      .prepare<{ id: number }, [number]>('SELECT id FROM clientes WHERE id = ?')
       .get(clienteId);
     if (!clienteExists) {
       throw badRequest('El cliente especificado no existe.');
     }
 
-    // Validate adjunto URLs before opening transaction
     const validatedAdjuntos = (input.adjuntos ?? []).map((adj) => ({
       ...adj,
-      url: validateHttpUrl(adj.url),
+      urlExterna: validateHttpUrl(adj.urlExterna),
     }));
 
     const tx = this.db.transaction(() => {
       const now = new Date().toISOString();
-      const comandaId = randomUUID();
-      const codigo = this.nextComandaCodigo();
+      const codigoComanda = this.nextCodigoComanda();
 
-      // Resolve material snapshots from live catalog
       const matSnapshots: Array<{
-        materialId: string;
-        nombre: string;
-        unidad: string;
+        materialId: number;
         cantidad: number;
-        costoUnitario: number;
-        subtotal: number;
+        costoUnitarioSnapshot: number;
       }> = [];
 
       for (const mInput of input.materiales ?? []) {
@@ -641,187 +708,135 @@ export class ComandaRepository {
           throw badRequest('La cantidad de cada material debe ser mayor que 0.');
         }
         const mat = this.db
-          .prepare<MaterialLookupRow, [string]>(
-            'SELECT id, nombre, unidad, costo_unitario_usd FROM materiales WHERE id = ?',
+          .prepare<{ id: number; costo_unitario_actual: number }, [number]>(
+            'SELECT id, costo_unitario_actual FROM materiales WHERE id = ?',
           )
           .get(mInput.materialId);
         if (!mat) {
-          throw badRequest(`El material "${mInput.materialId}" no existe.`);
+          throw badRequest(`El material #${mInput.materialId} no existe.`);
         }
-        const subtotal = roundUsd(mInput.cantidad * mat.costo_unitario_usd);
         matSnapshots.push({
           materialId: mat.id,
-          nombre: mat.nombre,
-          unidad: mat.unidad,
           cantidad: mInput.cantidad,
-          costoUnitario: mat.costo_unitario_usd,
-          subtotal,
+          costoUnitarioSnapshot: mat.costo_unitario_actual,
         });
       }
 
-      const materialsCost = roundUsd(
-        matSnapshots.reduce((acc, m) => acc + m.subtotal, 0),
+      const costoMateriales = roundUsd(
+        matSnapshots.reduce(
+          (acc, m) => acc + roundUsd(m.cantidad * m.costoUnitarioSnapshot),
+          0,
+        ),
       );
 
-      let costoDirectoUsd = materialsCost;
       let margenPct = 0;
-      let precioVentaUsd = materialsCost;
+      let precioVentaUsd = 0;
 
-      if (actor.esAdmin) {
-        if (input.costoDirectoUsd !== undefined) {
-          costoDirectoUsd = roundUsd(Math.max(0, input.costoDirectoUsd));
-        }
-        if (input.margenPct !== undefined) {
-          margenPct = roundUsd(Math.max(0, input.margenPct));
-        }
-        if (input.precioVentaUsd !== undefined) {
-          precioVentaUsd = roundUsd(Math.max(0, input.precioVentaUsd));
-        } else {
-          precioVentaUsd = roundUsd(costoDirectoUsd * (1 + margenPct / 100));
-        }
-      } else if (matSnapshots.length > 0) {
-        margenPct = 45;
-        precioVentaUsd = roundUsd(costoDirectoUsd * 1.45);
+      if (actor.puedeVerCostos) {
+        margenPct =
+          input.margenPct !== undefined ? roundUsd(Math.max(0, input.margenPct)) : 0;
+        precioVentaUsd =
+          input.precioVentaUsd !== undefined
+            ? roundUsd(Math.max(0, input.precioVentaUsd))
+            : roundUsd(costoMateriales * (1 + margenPct / 100));
+      } else {
+        margenPct = matSnapshots.length > 0 ? 45 : 0;
+        precioVentaUsd =
+          input.precioVentaUsd !== undefined
+            ? roundUsd(Math.max(0, input.precioVentaUsd))
+            : roundUsd(costoMateriales * (1 + margenPct / 100));
       }
 
-      const itemsInput = input.items ?? [];
-      const resolvedItems = itemsInput.map((item, idx) => {
-        const rolId = this.resolveRoleId(item.rolId, item.rolCodigo);
-        if (item.trabajadorAsignadoId) {
-          const workerExists = this.db
-            .prepare<{ id: string }, [string]>(
-              'SELECT id FROM trabajadores WHERE id = ?',
-            )
-            .get(item.trabajadorAsignadoId);
-          if (!workerExists) {
-            throw badRequest(
-              `El trabajador asignado "${item.trabajadorAsignadoId}" no existe.`,
-            );
-          }
-        }
-        return {
-          id: randomUUID(),
-          orden: idx + 1,
-          titulo: item.titulo.trim(),
-          descripcion: item.descripcion ?? null,
-          rolId,
-          trabajadorAsignadoId: item.trabajadorAsignadoId ?? null,
-          visibleCliente: item.visibleCliente === false ? 0 : 1,
-        };
-      });
-
-      const { progresoPct, computedStatus } = computeComandaProgress(
-        resolvedItems.map(() => ({ estado: 'pendiente' as const })),
-      );
-
-      this.db
+      const res = this.db
         .prepare(
           `INSERT INTO comandas (
-            id, codigo, proyecto_id, cliente_id, titulo, tipo_trabajo, estado, prioridad,
-            especificacion_3d_json, resumen_publico, notas_internas,
-            costo_directo_usd, margen_pct, precio_venta_usd, progreso_pct,
-            fecha_entrega_estimada, creado_por, creado_en, actualizado_en
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            codigo_comanda, proyecto_id, cliente_id, estado_general, notas_internas,
+            especificacion_3d_json, margen_pct, precio_venta_usd, created_at, updated_at
+          ) VALUES (?, ?, ?, 'pendiente', ?, ?, ?, ?, ?, ?)`,
         )
         .run(
-          comandaId,
-          codigo,
+          codigoComanda,
           input.proyectoId,
           clienteId,
-          input.titulo.trim(),
-          input.tipoTrabajo,
-          computedStatus,
-          input.prioridad ?? 'normal',
-          input.especificacion3dJson ?? null,
-          input.resumenPublico ?? null,
           input.notasInternas ?? null,
-          costoDirectoUsd,
+          input.especificacion3dJson ?? null,
           margenPct,
           precioVentaUsd,
-          progresoPct,
-          input.fechaEntregaEstimada ?? null,
-          actor.id,
           now,
           now,
         );
+      const comandaId = Number(res.lastInsertRowid);
 
-      const insertMat = this.db.prepare(
-        `INSERT INTO comanda_materiales (
-          id, comanda_id, material_id, material_nombre_snapshot, unidad_snapshot,
-          cantidad, costo_unitario_snapshot_usd, subtotal_snapshot_usd, creado_en
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      const insertItem = this.db.prepare(
+        `INSERT INTO comanda_items (comanda_id, producto, medida, cantidad, especificaciones)
+         VALUES (?, ?, ?, ?, ?)`,
       );
-      for (const m of matSnapshots) {
-        insertMat.run(
-          randomUUID(),
+      for (const item of input.items ?? []) {
+        const qty = item.cantidad ?? 1;
+        if (!Number.isInteger(qty) || qty <= 0) {
+          throw badRequest('La cantidad de cada producto debe ser un entero mayor que 0.');
+        }
+        insertItem.run(
           comandaId,
-          m.materialId,
-          m.nombre,
-          m.unidad,
-          m.cantidad,
-          m.costoUnitario,
-          m.subtotal,
-          now,
+          item.producto.trim(),
+          item.medida ?? null,
+          qty,
+          item.especificaciones ?? null,
         );
       }
 
-      const insertItem = this.db.prepare(
-        `INSERT INTO comanda_items (
-          id, comanda_id, orden, titulo, descripcion, rol_id, trabajador_asignado_id,
-          estado, visible_cliente, actualizado_por, completado_en, actualizado_en
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, 'pendiente', ?, NULL, NULL, ?)`,
+      const insertEtapa = this.db.prepare(
+        `INSERT INTO comanda_etapas
+          (comanda_id, rol_id, nombre_etapa, orden, estado, iniciada_at, completada_at)
+         VALUES (?, ?, ?, ?, 'pendiente', NULL, NULL)`,
       );
-      for (const item of resolvedItems) {
-        insertItem.run(
-          item.id,
+      const insertCheck = this.db.prepare(
+        `INSERT INTO comanda_checklist
+          (etapa_id, descripcion, completado, completado_por, completado_at)
+         VALUES (?, ?, 0, NULL, NULL)`,
+      );
+
+      (input.etapas ?? []).forEach((etapa, idx) => {
+        const rolId = this.resolveRoleId(etapa.rolId, etapa.rolCodigo);
+        const orden = etapa.orden ?? idx + 1;
+        const etapaRes = insertEtapa.run(
           comandaId,
-          item.orden,
-          item.titulo,
-          item.descripcion,
-          item.rolId,
-          item.trabajadorAsignadoId,
-          item.visibleCliente,
-          now,
+          rolId,
+          etapa.nombreEtapa.trim(),
+          orden,
         );
+        const etapaId = Number(etapaRes.lastInsertRowid);
+
+        for (const desc of etapa.checklist ?? []) {
+          const clean = desc.trim();
+          if (clean.length > 0) {
+            insertCheck.run(etapaId, clean);
+          }
+        }
+      });
+
+      const insertMat = this.db.prepare(
+        `INSERT INTO comanda_materiales (comanda_id, material_id, cantidad, costo_unitario_snapshot)
+         VALUES (?, ?, ?, ?)`,
+      );
+      for (const m of matSnapshots) {
+        insertMat.run(comandaId, m.materialId, m.cantidad, m.costoUnitarioSnapshot);
       }
 
       const insertAdj = this.db.prepare(
-        `INSERT INTO adjuntos (
-          id, proyecto_id, comanda_id, nombre, url, proveedor, tipo,
-          visible_cliente, subido_por, creado_en
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO adjuntos (comanda_id, nombre_archivo, url_externa, tipo, subido_por, created_at)
+         VALUES (?, ?, ?, ?, ?, ?)`,
       );
       for (const adj of validatedAdjuntos) {
         insertAdj.run(
-          randomUUID(),
-          adj.proyectoId ?? input.proyectoId,
           comandaId,
-          adj.nombre.trim(),
-          adj.url,
-          adj.proveedor ?? 'google_drive',
-          adj.tipo ?? 'arte',
-          adj.visibleCliente ? 1 : 0,
+          adj.nombreArchivo.trim(),
+          adj.urlExterna,
+          adj.tipo,
           actor.id,
           now,
         );
       }
-
-      this.db
-        .prepare(
-          `INSERT INTO auditoria_comandas (
-            id, comanda_id, item_id, actor_trabajador_id, actor_rol_codigo,
-            accion, estado_anterior, estado_nuevo, detalle, creado_en
-          ) VALUES (?, ?, NULL, ?, ?, 'comanda_creada', NULL, ?, ?, ?)`,
-        )
-        .run(
-          randomUUID(),
-          comandaId,
-          actor.id,
-          actor.rolCodigo,
-          computedStatus,
-          `Comanda ${codigo} creada con ${resolvedItems.length} etapa(s) y ${matSnapshots.length} material(es).`,
-          now,
-        );
 
       return comandaId;
     });
@@ -830,220 +845,191 @@ export class ComandaRepository {
     return this.getComandaDetail(newId, actor);
   }
 
-  updateComandaItemEstado(
-    comandaId: string,
-    itemId: string,
-    nuevoEstado: ItemStatus,
+  toggleChecklistItem(
+    comandaId: number,
+    checkId: number,
+    completado: boolean,
     actor: AuthUser,
-    nota?: string,
   ): ComandaDetail {
     const tx = this.db.transaction(() => {
-      const comanda = this.db
-        .prepare<{ id: string; estado: ComandaStatus }, [string]>(
-          'SELECT id, estado FROM comandas WHERE id = ?',
-        )
-        .get(comandaId);
-
-      if (!comanda) {
-        throw notFound('Comanda no encontrada.');
-      }
-
-      const item = this.db
+      const checkRow = this.db
         .prepare<
           {
-            id: string;
-            titulo: string;
-            rol_id: string;
-            trabajador_asignado_id: string | null;
-            estado: ItemStatus;
+            id: number;
+            etapa_id: number;
+            comanda_id: number;
+            rol_id: number;
+            etapa_estado: EtapaEstado;
+            iniciada_at: string | null;
+            estado_general: ComandaEstadoGeneral;
           },
-          [string, string]
+          [number]
         >(
-          `SELECT id, titulo, rol_id, trabajador_asignado_id, estado
-           FROM comanda_items
-           WHERE id = ? AND comanda_id = ?`,
+          `SELECT
+             ck.id,
+             ck.etapa_id,
+             e.comanda_id,
+             e.rol_id,
+             e.estado AS etapa_estado,
+             e.iniciada_at,
+             c.estado_general
+           FROM comanda_checklist ck
+           INNER JOIN comanda_etapas e ON e.id = ck.etapa_id
+           INNER JOIN comandas c ON c.id = e.comanda_id
+           WHERE ck.id = ?`,
         )
-        .get(itemId, comandaId);
+        .get(checkId);
 
-      if (!item) {
-        throw notFound('Etapa de comanda no encontrada.');
+      if (!checkRow || checkRow.comanda_id !== comandaId) {
+        throw notFound('Ítem de checklist no encontrado en esta comanda.');
       }
 
-      const allowed =
-        actor.esAdmin ||
-        item.rol_id === actor.rolId ||
-        item.trabajador_asignado_id === actor.id;
-
-      if (!allowed) {
-        throw forbidden('No puedes actualizar una etapa asignada a otro rol o trabajador.');
+      if (!actor.esAdmin && actor.rolId !== checkRow.rol_id) {
+        throw forbidden('No tienes permisos para marcar el checklist de una etapa de otro rol.');
       }
 
       const now = new Date().toISOString();
-      const completadoEn = nuevoEstado === 'completado' ? now : null;
 
       this.db
         .prepare(
-          `UPDATE comanda_items
-           SET estado = ?, actualizado_por = ?, completado_en = ?, actualizado_en = ?
-           WHERE id = ? AND comanda_id = ?`,
+          `UPDATE comanda_checklist
+           SET completado = ?, completado_por = ?, completado_at = ?
+           WHERE id = ?`,
         )
-        .run(nuevoEstado, actor.id, completadoEn, now, itemId, comandaId);
+        .run(completado ? 1 : 0, completado ? actor.id : null, completado ? now : null, checkId);
 
-      const allItems = this.db
-        .prepare<{ estado: ItemStatus }, [string]>(
-          'SELECT estado FROM comanda_items WHERE comanda_id = ?',
+      const stageStats = this.db
+        .prepare<{ total: number; done: number }, [number]>(
+          `SELECT
+             COUNT(*) AS total,
+             COALESCE(SUM(CASE WHEN completado = 1 THEN 1 ELSE 0 END), 0) AS done
+           FROM comanda_checklist
+           WHERE etapa_id = ?`,
+        )
+        .get(checkRow.etapa_id)!;
+
+      let nextEtapaEstado: EtapaEstado = 'pendiente';
+      let nextIniciadaAt: string | null = checkRow.iniciada_at;
+      let nextCompletadaAt: string | null = null;
+
+      if (stageStats.total > 0 && stageStats.done === stageStats.total) {
+        nextEtapaEstado = 'completada';
+        nextIniciadaAt = nextIniciadaAt ?? now;
+        nextCompletadaAt = now;
+      } else if (stageStats.done > 0) {
+        nextEtapaEstado = 'en_proceso';
+        nextIniciadaAt = nextIniciadaAt ?? now;
+        nextCompletadaAt = null;
+      } else {
+        nextEtapaEstado = 'pendiente';
+        nextCompletadaAt = null;
+      }
+
+      this.db
+        .prepare(
+          `UPDATE comanda_etapas
+           SET estado = ?, iniciada_at = ?, completada_at = ?
+           WHERE id = ?`,
+        )
+        .run(nextEtapaEstado, nextIniciadaAt, nextCompletadaAt, checkRow.etapa_id);
+
+      const allStages = this.db
+        .prepare<{ estado: EtapaEstado }, [number]>(
+          'SELECT estado FROM comanda_etapas WHERE comanda_id = ?',
         )
         .all(comandaId);
 
-      const { progresoPct, computedStatus } = computeComandaProgress(allItems);
-      const nextComandaEstado: ComandaStatus =
-        comanda.estado === 'entregada' || comanda.estado === 'cancelada'
-          ? comanda.estado
-          : computedStatus;
+      let nextEstadoGeneral: ComandaEstadoGeneral = checkRow.estado_general;
+      if (checkRow.estado_general !== 'entregada') {
+        if (allStages.length > 0 && allStages.every((s) => s.estado === 'completada')) {
+          nextEstadoGeneral = 'completada';
+        } else if (
+          allStages.some((s) => s.estado === 'en_proceso' || s.estado === 'completada')
+        ) {
+          nextEstadoGeneral = 'en_proceso';
+        } else {
+          nextEstadoGeneral = 'pendiente';
+        }
+      }
 
       this.db
         .prepare(
           `UPDATE comandas
-           SET progreso_pct = ?, estado = ?, actualizado_en = ?
+           SET estado_general = ?, updated_at = ?
            WHERE id = ?`,
         )
-        .run(progresoPct, nextComandaEstado, now, comandaId);
-
-      const detalleBase = `Etapa "${item.titulo}" actualizada a ${nuevoEstado} (${progresoPct}%).`;
-      const detalle = nota && nota.trim().length > 0 ? `${detalleBase} ${nota.trim()}` : detalleBase;
-
-      this.db
-        .prepare(
-          `INSERT INTO auditoria_comandas (
-            id, comanda_id, item_id, actor_trabajador_id, actor_rol_codigo,
-            accion, estado_anterior, estado_nuevo, detalle, creado_en
-          ) VALUES (?, ?, ?, ?, ?, 'item_estado_actualizado', ?, ?, ?, ?)`,
-        )
-        .run(
-          randomUUID(),
-          comandaId,
-          itemId,
-          actor.id,
-          actor.rolCodigo,
-          item.estado,
-          nuevoEstado,
-          detalle,
-          now,
-        );
+        .run(nextEstadoGeneral, now, comandaId);
     });
 
     tx();
     return this.getComandaDetail(comandaId, actor);
   }
 
-  addAdjunto(
-    comandaId: string,
-    input: CreateAdjuntoRepoInput,
+  updateComandaEstado(
+    comandaId: number,
+    estadoGeneral: ComandaEstadoGeneral,
     actor: AuthUser,
-  ): AdjuntoRecord {
-    const comanda = this.db
-      .prepare<{ id: string; proyecto_id: string }, [string]>(
-        'SELECT id, proyecto_id FROM comandas WHERE id = ?',
-      )
-      .get(comandaId);
-
-    if (!comanda) {
-      throw notFound('Comanda no encontrada.');
-    }
-
-    const canSeeAll = actor.esAdmin || actor.puedeCrearComandas;
-    if (!canSeeAll) {
-      const hasAssignment = this.db
-        .prepare<{ cnt: number }, [string, string, string]>(
-          `SELECT COUNT(*) AS cnt FROM comanda_items
-           WHERE comanda_id = ? AND (rol_id = ? OR trabajador_asignado_id = ?)`,
-        )
-        .get(comandaId, actor.rolId, actor.id);
-
-      if (!hasAssignment || hasAssignment.cnt === 0) {
-        throw forbidden('No tienes etapas asignadas en esta comanda.');
-      }
-    }
-
-    const validUrl = validateHttpUrl(input.url);
-    const id = randomUUID();
-    const now = new Date().toISOString();
-
-    const tx = this.db.transaction(() => {
-      this.db
-        .prepare(
-          `INSERT INTO adjuntos (
-            id, proyecto_id, comanda_id, nombre, url, proveedor, tipo,
-            visible_cliente, subido_por, creado_en
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        )
-        .run(
-          id,
-          input.proyectoId ?? comanda.proyecto_id,
-          comandaId,
-          input.nombre.trim(),
-          validUrl,
-          input.proveedor ?? 'google_drive',
-          input.tipo ?? 'arte',
-          input.visibleCliente ? 1 : 0,
-          actor.id,
-          now,
-        );
-
-      this.db
-        .prepare(
-          `INSERT INTO auditoria_comandas (
-            id, comanda_id, item_id, actor_trabajador_id, actor_rol_codigo,
-            accion, estado_anterior, estado_nuevo, detalle, creado_en
-          ) VALUES (?, ?, NULL, ?, ?, 'adjunto_agregado', NULL, NULL, ?, ?)`,
-        )
-        .run(
-          randomUUID(),
-          comandaId,
-          actor.id,
-          actor.rolCodigo,
-          `Adjunto agregado: "${input.nombre.trim()}" (${input.tipo ?? 'arte'}).`,
-          now,
-        );
-    });
-
-    tx();
-
-    const row = this.db
-      .prepare<AdjuntoRow, [string]>(
-        `SELECT a.id, a.proyecto_id, a.comanda_id, a.nombre, a.url, a.proveedor, a.tipo,
-                a.visible_cliente, a.subido_por, t.nombre AS subido_por_nombre, a.creado_en
-         FROM adjuntos a
-         LEFT JOIN trabajadores t ON t.id = a.subido_por
-         WHERE a.id = ?`,
-      )
-      .get(id)!;
-
-    return mapAdjunto(row);
-  }
-
-  listAuditoria(comandaId: string): AuditoriaRecord[] {
+  ): ComandaDetail {
     const exists = this.db
-      .prepare<{ id: string }, [string]>('SELECT id FROM comandas WHERE id = ?')
+      .prepare<{ id: number }, [number]>('SELECT id FROM comandas WHERE id = ?')
       .get(comandaId);
 
     if (!exists) {
       throw notFound('Comanda no encontrada.');
     }
 
-    const rows = this.db
-      .prepare<AuditoriaRow, [string]>(
-        `SELECT
-           a.id, a.comanda_id, a.item_id, a.actor_trabajador_id,
-           t.nombre AS actor_nombre, a.actor_rol_codigo,
-           a.accion, a.estado_anterior, a.estado_nuevo, a.detalle, a.creado_en
-         FROM auditoria_comandas a
-         LEFT JOIN trabajadores t ON t.id = a.actor_trabajador_id
-         WHERE a.comanda_id = ?
-         ORDER BY a.creado_en DESC, a.rowid DESC`,
-      )
-      .all(comandaId);
+    const now = new Date().toISOString();
+    this.db
+      .prepare('UPDATE comandas SET estado_general = ?, updated_at = ? WHERE id = ?')
+      .run(estadoGeneral, now, comandaId);
 
-    return rows.map(mapAuditoria);
+    return this.getComandaDetail(comandaId, actor);
+  }
+
+  addAdjunto(
+    comandaId: number,
+    input: CreateAdjuntoRepoInput,
+    actor: AuthUser,
+  ): AdjuntoRecord {
+    const exists = this.db
+      .prepare<{ id: number }, [number]>('SELECT id FROM comandas WHERE id = ?')
+      .get(comandaId);
+
+    if (!exists) {
+      throw notFound('Comanda no encontrada.');
+    }
+
+    this.assertEmployeeHasAccess(comandaId, actor);
+
+    const urlExterna = validateHttpUrl(input.urlExterna);
+    const now = new Date().toISOString();
+    const res = this.db
+      .prepare(
+        `INSERT INTO adjuntos (comanda_id, nombre_archivo, url_externa, tipo, subido_por, created_at)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+      )
+      .run(comandaId, input.nombreArchivo.trim(), urlExterna, input.tipo, actor.id, now);
+
+    const newId = Number(res.lastInsertRowid);
+    const row = this.db
+      .prepare<AdjuntoRow, [number]>(
+        `SELECT a.id, a.comanda_id, a.nombre_archivo, a.url_externa, a.tipo,
+                a.subido_por, emp.nombre AS subido_por_nombre, a.created_at
+         FROM adjuntos a
+         LEFT JOIN empleados emp ON emp.id = a.subido_por
+         WHERE a.id = ?`,
+      )
+      .get(newId)!;
+
+    return {
+      id: row.id,
+      comandaId: row.comanda_id,
+      nombreArchivo: row.nombre_archivo,
+      urlExterna: row.url_externa,
+      tipo: row.tipo,
+      subidoPor: row.subido_por,
+      subidoPorNombre: row.subido_por_nombre,
+      createdAt: row.created_at,
+    };
   }
 }

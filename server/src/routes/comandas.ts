@@ -4,82 +4,53 @@ import type { AuthGuards } from '../middleware/auth.js';
 import type {
   ComandaRepository,
   CreateAdjuntoRepoInput,
-  CreateComandaItemRepoInput,
+  CreateComandaEtapaRepoInput,
   CreateComandaMaterialRepoInput,
+  CreateComandaProductItemRepoInput,
 } from '../repositories/ComandaRepository.js';
-import type {
-  AttachmentProvider,
-  AttachmentType,
-  ComandaPriority,
-  ComandaTipoTrabajo,
-  ItemStatus,
-  RoleCode,
-} from '../types.js';
+import type { AdjuntoTipo, ComandaEstadoGeneral, RoleCode } from '../types.js';
 import {
   asRecord,
-  optionalBoolean,
   optionalEnum,
   optionalNumber,
+  optionalPositiveInt,
   optionalString,
+  parsePositiveIntParam,
+  requireBoolean,
   requireEnum,
   requireNumber,
+  requirePositiveInt,
   requireString,
 } from '../utils/validation.js';
 
-const TIPOS_TRABAJO: readonly ComandaTipoTrabajo[] = [
-  'fachada',
-  'corporeos',
-  'cajaluz',
-  'neon',
-  'banner',
-  'sticker',
-  'pendon',
-  'dtf',
-  'plotter',
-  'otro',
+const ESTADOS_COMANDA: readonly ComandaEstadoGeneral[] = [
+  'pendiente',
+  'en_proceso',
+  'completada',
+  'entregada',
 ];
 
-const PRIORIDADES: readonly ComandaPriority[] = ['baja', 'normal', 'alta', 'urgente'];
-
-const ITEM_ESTADOS: readonly ItemStatus[] = ['pendiente', 'en_progreso', 'completado'];
-
-const PROVEEDORES_ADJUNTO: readonly AttachmentProvider[] = [
-  'google_drive',
-  'dropbox',
-  'externo',
-  'otro',
-];
-
-const TIPOS_ADJUNTO: readonly AttachmentType[] = [
-  'arte',
-  'plano',
-  'foto_sitio',
-  'referencia',
-  'entrega',
-  'otro',
-];
+const ADJUNTO_TIPOS: readonly AdjuntoTipo[] = ['diseno', 'referencia', 'comprobante'];
 
 const ROLE_CODES: readonly RoleCode[] = [
   'administrador',
-  'ayudante_auxiliar',
-  'fabricador',
-  'dtf',
-  'disenador',
-  'instalador',
-  'armador',
-  'plotter',
   'atencion_cliente',
+  'disenador',
+  'plotter',
+  'corte_laser',
+  'dtf',
+  'fabricador',
+  'armador',
+  'ayudante_auxiliar',
+  'instalador',
 ];
 
 function parseAdjuntoInput(raw: unknown): CreateAdjuntoRepoInput {
   const obj = asRecord(raw, 'adjunto');
   return {
-    nombre: requireString(obj, 'nombre'),
-    url: requireString(obj, 'url'),
-    proveedor: optionalEnum(obj, 'proveedor', PROVEEDORES_ADJUNTO),
-    tipo: optionalEnum(obj, 'tipo', TIPOS_ADJUNTO),
-    visibleCliente: optionalBoolean(obj, 'visibleCliente'),
-    proyectoId: optionalString(obj, 'proyectoId'),
+    nombreArchivo: requireString(obj, 'nombreArchivo'),
+    urlExterna: requireString(obj, 'urlExterna'),
+    tipo: requireEnum(obj.tipo, ADJUNTO_TIPOS, 'tipo'),
   };
 }
 
@@ -96,7 +67,8 @@ export function registerComandaRoutes(
     '/api/comandas/:id',
     { preHandler: guards.requireAuth },
     async (request) => {
-      return comandaRepo.getComandaDetail(request.params.id, request.authUser!);
+      const id = parsePositiveIntParam(request.params.id, 'id');
+      return comandaRepo.getComandaDetail(id, request.authUser!);
     },
   );
 
@@ -105,28 +77,51 @@ export function registerComandaRoutes(
     { preHandler: guards.requireRoles('administrador', 'atencion_cliente') },
     async (request, reply) => {
       const body = asRecord(request.body);
-      const proyectoId = requireString(body, 'proyectoId');
-      const clienteId = optionalString(body, 'clienteId') ?? undefined;
-      const titulo = requireString(body, 'titulo');
-      const tipoTrabajo = requireEnum(body.tipoTrabajo, TIPOS_TRABAJO, 'tipoTrabajo');
-      const prioridad = optionalEnum(body, 'prioridad', PRIORIDADES);
+      const proyectoId = requirePositiveInt(body, 'proyectoId');
+      const clienteId = optionalPositiveInt(body, 'clienteId');
 
-      let items: CreateComandaItemRepoInput[] | undefined;
+      let items: CreateComandaProductItemRepoInput[] | undefined;
       if (body.items !== undefined) {
         if (!Array.isArray(body.items)) {
           throw badRequest('El campo "items" debe ser un arreglo.');
         }
         items = body.items.map((rawItem, idx) => {
           const obj = asRecord(rawItem, `items[${idx}]`);
-          const rolCodigo = optionalEnum(obj, 'rolCodigo', ROLE_CODES);
-          const rolId = optionalString(obj, 'rolId') ?? undefined;
           return {
-            titulo: requireString(obj, 'titulo'),
-            descripcion: optionalString(obj, 'descripcion'),
-            rolCodigo,
-            rolId,
-            trabajadorAsignadoId: optionalString(obj, 'trabajadorAsignadoId'),
-            visibleCliente: optionalBoolean(obj, 'visibleCliente'),
+            producto: requireString(obj, 'producto'),
+            medida: optionalString(obj, 'medida'),
+            cantidad: optionalPositiveInt(obj, 'cantidad') ?? 1,
+            especificaciones: optionalString(obj, 'especificaciones'),
+          };
+        });
+      }
+
+      let etapas: CreateComandaEtapaRepoInput[] | undefined;
+      if (body.etapas !== undefined) {
+        if (!Array.isArray(body.etapas)) {
+          throw badRequest('El campo "etapas" debe ser un arreglo.');
+        }
+        etapas = body.etapas.map((rawEtapa, idx) => {
+          const obj = asRecord(rawEtapa, `etapas[${idx}]`);
+          let checklist: string[] | undefined;
+          if (obj.checklist !== undefined) {
+            if (!Array.isArray(obj.checklist)) {
+              throw badRequest(`El campo "etapas[${idx}].checklist" debe ser un arreglo de textos.`);
+            }
+            checklist = obj.checklist.map((c, cIdx) => {
+              if (typeof c === 'string') return c;
+              if (c && typeof c === 'object' && typeof (c as { descripcion?: unknown }).descripcion === 'string') {
+                return (c as { descripcion: string }).descripcion;
+              }
+              throw badRequest(`Elemento inválido en etapas[${idx}].checklist[${cIdx}].`);
+            });
+          }
+          return {
+            rolId: optionalPositiveInt(obj, 'rolId'),
+            rolCodigo: optionalEnum(obj, 'rolCodigo', ROLE_CODES),
+            nombreEtapa: requireString(obj, 'nombreEtapa'),
+            orden: optionalPositiveInt(obj, 'orden'),
+            checklist,
           };
         });
       }
@@ -139,7 +134,7 @@ export function registerComandaRoutes(
         materiales = body.materiales.map((rawMat, idx) => {
           const obj = asRecord(rawMat, `materiales[${idx}]`);
           return {
-            materialId: requireString(obj, 'materialId'),
+            materialId: requirePositiveInt(obj, 'materialId'),
             cantidad: requireNumber(obj, 'cantidad', { positive: true }),
           };
         });
@@ -157,17 +152,12 @@ export function registerComandaRoutes(
         {
           proyectoId,
           clienteId,
-          titulo,
-          tipoTrabajo,
-          prioridad,
-          especificacion3dJson: optionalString(body, 'especificacion3dJson'),
-          resumenPublico: optionalString(body, 'resumenPublico'),
           notasInternas: optionalString(body, 'notasInternas'),
-          costoDirectoUsd: optionalNumber(body, 'costoDirectoUsd', { min: 0 }),
+          especificacion3dJson: optionalString(body, 'especificacion3dJson'),
           margenPct: optionalNumber(body, 'margenPct', { min: 0 }),
           precioVentaUsd: optionalNumber(body, 'precioVentaUsd', { min: 0 }),
-          fechaEntregaEstimada: optionalString(body, 'fechaEntregaEstimada'),
           items,
+          etapas,
           materiales,
           adjuntos,
         },
@@ -178,21 +168,26 @@ export function registerComandaRoutes(
     },
   );
 
-  app.patch<{ Params: { id: string; itemId: string } }>(
-    '/api/comandas/:id/items/:itemId',
+  app.patch<{ Params: { id: string } }>(
+    '/api/comandas/:id/estado',
+    { preHandler: guards.requireAdmin },
+    async (request) => {
+      const comandaId = parsePositiveIntParam(request.params.id, 'id');
+      const body = asRecord(request.body);
+      const estadoGeneral = requireEnum(body.estadoGeneral, ESTADOS_COMANDA, 'estadoGeneral');
+      return comandaRepo.updateComandaEstado(comandaId, estadoGeneral, request.authUser!);
+    },
+  );
+
+  app.patch<{ Params: { id: string; checkId: string } }>(
+    '/api/comandas/:id/checklist/:checkId',
     { preHandler: guards.requireAuth },
     async (request) => {
+      const comandaId = parsePositiveIntParam(request.params.id, 'id');
+      const checkId = parsePositiveIntParam(request.params.checkId, 'checkId');
       const body = asRecord(request.body);
-      const estado = requireEnum(body.estado, ITEM_ESTADOS, 'estado');
-      const nota = optionalString(body, 'nota') ?? undefined;
-
-      return comandaRepo.updateComandaItemEstado(
-        request.params.id,
-        request.params.itemId,
-        estado,
-        request.authUser!,
-        nota,
-      );
+      const completado = requireBoolean(body, 'completado');
+      return comandaRepo.toggleChecklistItem(comandaId, checkId, completado, request.authUser!);
     },
   );
 
@@ -200,21 +195,10 @@ export function registerComandaRoutes(
     '/api/comandas/:id/adjuntos',
     { preHandler: guards.requireAuth },
     async (request, reply) => {
+      const comandaId = parsePositiveIntParam(request.params.id, 'id');
       const adjunto = parseAdjuntoInput(request.body);
-      const created = comandaRepo.addAdjunto(
-        request.params.id,
-        adjunto,
-        request.authUser!,
-      );
+      const created = comandaRepo.addAdjunto(comandaId, adjunto, request.authUser!);
       return reply.code(201).send(created);
-    },
-  );
-
-  app.get<{ Params: { id: string } }>(
-    '/api/comandas/:id/auditoria',
-    { preHandler: guards.requireAdmin },
-    async (request) => {
-      return comandaRepo.listAuditoria(request.params.id);
     },
   );
 }

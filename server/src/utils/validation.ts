@@ -7,6 +7,37 @@ export function asRecord(body: unknown, label = 'cuerpo'): Record<string, unknow
   return body as Record<string, unknown>;
 }
 
+export function parsePositiveIntParam(raw: string, label = 'id'): number {
+  if (!/^\d+$/.test(raw.trim())) {
+    throw badRequest(`El parámetro "${label}" debe ser un entero positivo.`);
+  }
+  const value = Number.parseInt(raw.trim(), 10);
+  if (!Number.isSafeInteger(value) || value <= 0) {
+    throw badRequest(`El parámetro "${label}" debe ser un entero positivo.`);
+  }
+  return value;
+}
+
+export function requirePositiveInt(
+  obj: Record<string, unknown>,
+  key: string,
+  label?: string,
+): number {
+  const val = obj[key];
+  if (typeof val !== 'number' || !Number.isInteger(val) || val <= 0) {
+    throw badRequest(`El campo "${label ?? key}" debe ser un entero positivo.`);
+  }
+  return val;
+}
+
+export function optionalPositiveInt(
+  obj: Record<string, unknown>,
+  key: string,
+): number | undefined {
+  if (!(key in obj) || obj[key] === undefined) return undefined;
+  return requirePositiveInt(obj, key);
+}
+
 export function requireString(
   obj: Record<string, unknown>,
   key: string,
@@ -60,16 +91,20 @@ export function optionalNumber(
   return requireNumber(obj, key, options);
 }
 
-export function optionalBoolean(
-  obj: Record<string, unknown>,
-  key: string,
-): boolean | undefined {
-  if (!(key in obj) || obj[key] === undefined) return undefined;
+export function requireBoolean(obj: Record<string, unknown>, key: string): boolean {
   const val = obj[key];
   if (typeof val !== 'boolean') {
     throw badRequest(`El campo "${key}" debe ser booleano.`);
   }
   return val;
+}
+
+export function optionalBoolean(
+  obj: Record<string, unknown>,
+  key: string,
+): boolean | undefined {
+  if (!(key in obj) || obj[key] === undefined) return undefined;
+  return requireBoolean(obj, key);
 }
 
 export function requireEnum<T extends string>(

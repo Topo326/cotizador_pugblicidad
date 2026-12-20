@@ -8,31 +8,31 @@ import type {
 } from '../../application/ports/operations';
 import type {
   AdjuntoRecord,
-  AuditoriaRecord,
   AuthUser,
   ClienteRecord,
   ComandaDetail,
+  ComandaEstadoGeneral,
   ComandaSummary,
   CreateAdjuntoInput,
   CreateClienteInput,
   CreateComandaInput,
+  CreateEmpleadoInput,
   CreateMaterialInput,
   CreateProyectoInput,
-  CreateTrabajadorInput,
-  ItemStatus,
+  EmpleadoSummary,
   LoginResult,
   MaterialRecord,
   ProgressMetrics,
   ProyectoRecord,
   PublicComandaView,
   RoleInfo,
+  SesionEmpleadoRecord,
+  UpdateEmpleadoInput,
   UpdateMaterialInput,
-  UpdateTrabajadorInput,
-  WorkerSummary,
 } from '../../domain/model/operations';
 import { ApiClient } from './ApiClient';
 
-const DEFAULT_TOKEN_KEY = 'pugblicidad_ops_token_v1';
+const DEFAULT_TOKEN_KEY = 'pugblicidad_ops_token_v2';
 
 export class LocalStorageTokenStore implements TokenStorePort {
   constructor(private readonly key: string = DEFAULT_TOKEN_KEY) {}
@@ -99,8 +99,8 @@ export class HttpOperationsAdapter implements OperationsPort {
     return this.api.request<ComandaSummary[]>('/api/comandas', { method: 'GET' });
   }
 
-  getComandaDetail(id: string): Promise<ComandaDetail> {
-    return this.api.request<ComandaDetail>(`/api/comandas/${encodeURIComponent(id)}`, {
+  getComandaDetail(id: number): Promise<ComandaDetail> {
+    return this.api.request<ComandaDetail>(`/api/comandas/${id}`, {
       method: 'GET',
     });
   }
@@ -112,36 +112,35 @@ export class HttpOperationsAdapter implements OperationsPort {
     });
   }
 
-  updateItemEstado(
-    comandaId: string,
-    itemId: string,
-    estado: ItemStatus,
-    nota?: string,
+  updateComandaEstado(
+    comandaId: number,
+    estadoGeneral: ComandaEstadoGeneral,
+  ): Promise<ComandaDetail> {
+    return this.api.request<ComandaDetail>(`/api/comandas/${comandaId}/estado`, {
+      method: 'PATCH',
+      body: { estadoGeneral },
+    });
+  }
+
+  toggleChecklistItem(
+    comandaId: number,
+    checkId: number,
+    completado: boolean,
   ): Promise<ComandaDetail> {
     return this.api.request<ComandaDetail>(
-      `/api/comandas/${encodeURIComponent(comandaId)}/items/${encodeURIComponent(itemId)}`,
+      `/api/comandas/${comandaId}/checklist/${checkId}`,
       {
         method: 'PATCH',
-        body: nota !== undefined ? { estado, nota } : { estado },
+        body: { completado },
       },
     );
   }
 
-  addAdjunto(comandaId: string, input: CreateAdjuntoInput): Promise<AdjuntoRecord> {
-    return this.api.request<AdjuntoRecord>(
-      `/api/comandas/${encodeURIComponent(comandaId)}/adjuntos`,
-      {
-        method: 'POST',
-        body: input,
-      },
-    );
-  }
-
-  listAuditoria(comandaId: string): Promise<AuditoriaRecord[]> {
-    return this.api.request<AuditoriaRecord[]>(
-      `/api/comandas/${encodeURIComponent(comandaId)}/auditoria`,
-      { method: 'GET' },
-    );
+  addAdjunto(comandaId: number, input: CreateAdjuntoInput): Promise<AdjuntoRecord> {
+    return this.api.request<AdjuntoRecord>(`/api/comandas/${comandaId}/adjuntos`, {
+      method: 'POST',
+      body: input,
+    });
   }
 }
 
@@ -152,21 +151,28 @@ export class HttpCatalogAdapter implements CatalogPort {
     return this.api.request<RoleInfo[]>('/api/roles', { method: 'GET' });
   }
 
-  listTrabajadores(): Promise<WorkerSummary[]> {
-    return this.api.request<WorkerSummary[]>('/api/trabajadores', { method: 'GET' });
+  listEmpleados(): Promise<EmpleadoSummary[]> {
+    return this.api.request<EmpleadoSummary[]>('/api/empleados', { method: 'GET' });
   }
 
-  createTrabajador(input: CreateTrabajadorInput): Promise<WorkerSummary> {
-    return this.api.request<WorkerSummary>('/api/trabajadores', {
+  createEmpleado(input: CreateEmpleadoInput): Promise<EmpleadoSummary> {
+    return this.api.request<EmpleadoSummary>('/api/empleados', {
       method: 'POST',
       body: input,
     });
   }
 
-  updateTrabajador(id: string, input: UpdateTrabajadorInput): Promise<WorkerSummary> {
-    return this.api.request<WorkerSummary>(`/api/trabajadores/${encodeURIComponent(id)}`, {
+  updateEmpleado(id: number, input: UpdateEmpleadoInput): Promise<EmpleadoSummary> {
+    return this.api.request<EmpleadoSummary>(`/api/empleados/${id}`, {
       method: 'PATCH',
       body: input,
+    });
+  }
+
+  listSesiones(limit?: number): Promise<SesionEmpleadoRecord[]> {
+    const query = limit !== undefined ? `?limit=${encodeURIComponent(String(limit))}` : '';
+    return this.api.request<SesionEmpleadoRecord[]>(`/api/sesiones${query}`, {
+      method: 'GET',
     });
   }
 
@@ -203,8 +209,8 @@ export class HttpCatalogAdapter implements CatalogPort {
     });
   }
 
-  updateMaterial(id: string, input: UpdateMaterialInput): Promise<MaterialRecord> {
-    return this.api.request<MaterialRecord>(`/api/materiales/${encodeURIComponent(id)}`, {
+  updateMaterial(id: number, input: UpdateMaterialInput): Promise<MaterialRecord> {
+    return this.api.request<MaterialRecord>(`/api/materiales/${id}`, {
       method: 'PATCH',
       body: input,
     });

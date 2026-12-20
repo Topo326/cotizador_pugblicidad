@@ -1,26 +1,26 @@
 import type {
   AdjuntoRecord,
-  AuditoriaRecord,
   AuthUser,
   ClienteRecord,
   ComandaDetail,
+  ComandaEstadoGeneral,
   ComandaSummary,
   CreateAdjuntoInput,
   CreateClienteInput,
   CreateComandaInput,
+  CreateEmpleadoInput,
   CreateMaterialInput,
   CreateProyectoInput,
-  CreateTrabajadorInput,
-  ItemStatus,
+  EmpleadoSummary,
   LoginResult,
   MaterialRecord,
   ProgressMetrics,
   ProyectoRecord,
   PublicComandaView,
   RoleInfo,
+  SesionEmpleadoRecord,
+  UpdateEmpleadoInput,
   UpdateMaterialInput,
-  UpdateTrabajadorInput,
-  WorkerSummary,
 } from '../../domain/model/operations';
 
 export type OperationsBackendMode = 'api' | 'demo';
@@ -42,30 +42,33 @@ export interface PublicTrackingPort {
 
 export interface OperationsPort {
   listComandas(): Promise<ComandaSummary[]>;
-  getComandaDetail(id: string): Promise<ComandaDetail>;
+  getComandaDetail(id: number): Promise<ComandaDetail>;
   createComanda(input: CreateComandaInput): Promise<ComandaDetail>;
-  updateItemEstado(
-    comandaId: string,
-    itemId: string,
-    estado: ItemStatus,
-    nota?: string,
+  updateComandaEstado(
+    comandaId: number,
+    estadoGeneral: ComandaEstadoGeneral,
   ): Promise<ComandaDetail>;
-  addAdjunto(comandaId: string, input: CreateAdjuntoInput): Promise<AdjuntoRecord>;
-  listAuditoria(comandaId: string): Promise<AuditoriaRecord[]>;
+  toggleChecklistItem(
+    comandaId: number,
+    checkId: number,
+    completado: boolean,
+  ): Promise<ComandaDetail>;
+  addAdjunto(comandaId: number, input: CreateAdjuntoInput): Promise<AdjuntoRecord>;
 }
 
 export interface CatalogPort {
   listRoles(): Promise<RoleInfo[]>;
-  listTrabajadores(): Promise<WorkerSummary[]>;
-  createTrabajador(input: CreateTrabajadorInput): Promise<WorkerSummary>;
-  updateTrabajador(id: string, input: UpdateTrabajadorInput): Promise<WorkerSummary>;
+  listEmpleados(): Promise<EmpleadoSummary[]>;
+  createEmpleado(input: CreateEmpleadoInput): Promise<EmpleadoSummary>;
+  updateEmpleado(id: number, input: UpdateEmpleadoInput): Promise<EmpleadoSummary>;
+  listSesiones(limit?: number): Promise<SesionEmpleadoRecord[]>;
   listClientes(): Promise<ClienteRecord[]>;
   createCliente(input: CreateClienteInput): Promise<ClienteRecord>;
   listProyectos(): Promise<ProyectoRecord[]>;
   createProyecto(input: CreateProyectoInput): Promise<ProyectoRecord>;
   listMateriales(): Promise<MaterialRecord[]>;
   createMaterial(input: CreateMaterialInput): Promise<MaterialRecord>;
-  updateMaterial(id: string, input: UpdateMaterialInput): Promise<MaterialRecord>;
+  updateMaterial(id: number, input: UpdateMaterialInput): Promise<MaterialRecord>;
 }
 
 export interface MetricsPort {

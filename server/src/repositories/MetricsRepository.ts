@@ -1,171 +1,203 @@
 import type { SqlDatabase } from '../db/database.js';
-import type { ComandaPriority, ComandaStatus, ProgressMetrics, RoleCode } from '../types.js';
+import type { ComandaEstadoGeneral, ProgressMetrics, RoleCode } from '../types.js';
+import { roundUsd } from '../utils/validation.js';
+import { buildItemsResumen, computeComandaProgressPct } from './ComandaRepository.js';
 
 interface ComandaMetricRow {
-  id: string;
-  codigo: string;
-  titulo: string;
+  id: number;
+  codigo_comanda: string;
   proyecto_nombre: string;
   cliente_nombre: string;
-  estado: ComandaStatus;
-  prioridad: ComandaPriority;
-  progreso_pct: number;
-  items_total: number;
-  items_completados: number;
-  items_en_progreso: number;
+  estado_general: ComandaEstadoGeneral;
   precio_venta_usd: number;
+  updated_at: string;
+  etapas_total: number;
+  etapas_completadas: number;
+  checks_total: number;
+  checks_completados: number;
+  costo_materiales_usd: number;
 }
 
-interface WorkerMetricRow {
-  trabajador_id: string;
+interface ItemBriefRow {
+  comanda_id: number;
+  producto: string;
+  medida: string | null;
+  cantidad: number;
+}
+
+interface EmpleadoMetricRow {
+  empleado_id: number;
   nombre: string;
   usuario: string;
   rol_codigo: RoleCode;
   rol_nombre: string;
-  total_asignados: number;
-  completados: number;
-  en_progreso: number;
-  pendientes: number;
+  activo: number;
+  checks_completados: number;
+  etapas_de_su_rol: number;
+  ultimo_login_at: string | null;
+  sesion_activa: number;
 }
 
 interface RoleMetricRow {
   rol_codigo: RoleCode;
   rol_nombre: string;
-  total_items: number;
-  completados: number;
-  en_progreso: number;
-  pendientes: number;
+  etapas_total: number;
+  etapas_completadas: number;
+  etapas_en_proceso: number;
+  checks_total: number;
+  checks_completados: number;
 }
 
 export class MetricsRepository {
   constructor(private readonly db: SqlDatabase) {}
 
   getProgressMetrics(): ProgressMetrics {
+    const nowIso = new Date().toISOString();
+
     const porComandaRows = this.db
       .prepare<ComandaMetricRow>(
         `SELECT
            c.id,
-           c.codigo,
-           c.titulo,
+           c.codigo_comanda,
            p.nombre AS proyecto_nombre,
            cl.nombre AS cliente_nombre,
-           c.estado,
-           c.prioridad,
-           c.progreso_pct,
+           c.estado_general,
            c.precio_venta_usd,
-           (SELECT COUNT(*) FROM comanda_items ci WHERE ci.comanda_id = c.id) AS items_total,
-           (SELECT COUNT(*) FROM comanda_items ci WHERE ci.comanda_id = c.id AND ci.estado = 'completado') AS items_completados,
-           (SELECT COUNT(*) FROM comanda_items ci WHERE ci.comanda_id = c.id AND ci.estado = 'en_progreso') AS items_en_progreso
+           c.updated_at,
+           (SELECT COUNT(*) FROM comanda_etapas e WHERE e.comanda_id = c.id) AS etapas_total,
+           (SELECT COUNT(*) FROM comanda_etapas e WHERE e.comanda_id = c.id AND e.estado = 'completada') AS etapas_completadas,
+           (SELECT COUNT(*) FROM comanda_checklist ck INNER JOIN comanda_etapas e ON e.id = ck.etapa_id WHERE e.comanda_id = c.id) AS checks_total,
+           (SELECT COUNT(*) FROM comanda_checklist ck INNER JOIN comanda_etapas e ON e.id = ck.etapa_id WHERE e.comanda_id = c.id AND ck.completado = 1) AS checks_completados,
+           COALESCE((SELECT SUM(cm.cantidad * cm.costo_unitario_snapshot) FROM comanda_materiales cm WHERE cm.comanda_id = c.id), 0) AS costo_materiales_usd
          FROM comandas c
          INNER JOIN proyectos p ON p.id = c.proyecto_id
          INNER JOIN clientes cl ON cl.id = c.cliente_id
-         ORDER BY c.codigo DESC`,
+         ORDER BY c.codigo_comanda DESC`,
       )
       .all();
 
-    const porTrabajadorRows = this.db
-      .prepare<WorkerMetricRow>(
-        `SELECT
-           t.id AS trabajador_id,
-           t.nombre,
-           t.usuario,
-           r.codigo AS rol_codigo,
-           r.nombre AS rol_nombre,
-           COUNT(ci.id) AS total_asignados,
-           COALESCE(SUM(CASE WHEN ci.estado = 'completado' THEN 1 ELSE 0 END), 0) AS completados,
-           COALESCE(SUM(CASE WHEN ci.estado = 'en_progreso' THEN 1 ELSE 0 END), 0) AS en_progreso,
-           COALESCE(SUM(CASE WHEN ci.estado = 'pendiente' THEN 1 ELSE 0 END), 0) AS pendientes
-         FROM trabajadores t
-         INNER JOIN roles r ON r.id = t.rol_id
-         LEFT JOIN comanda_items ci ON ci.trabajador_asignado_id = t.id
-         WHERE t.activo = 1
-         GROUP BY t.id, t.nombre, t.usuario, r.codigo, r.nombre, r.orden_flujo
-         ORDER BY r.orden_flujo ASC, t.nombre ASC`,
+    const itemRows = this.db
+      .prepare<ItemBriefRow>(
+        `SELECT comanda_id, producto, medida, cantidad
+         FROM comanda_items
+         ORDER BY id ASC`,
       )
       .all();
+
+    const itemsByComanda = new Map<number, ItemBriefRow[]>();
+    for (const item of itemRows) {
+      const list = itemsByComanda.get(item.comanda_id) ?? [];
+      list.push(item);
+      itemsByComanda.set(item.comanda_id, list);
+    }
+
+    const porEmpleadoRows = this.db
+      .prepare<EmpleadoMetricRow, [string]>(
+        `SELECT
+           emp.id AS empleado_id,
+           emp.nombre,
+           emp.usuario,
+           r.codigo AS rol_codigo,
+           r.nombre AS rol_nombre,
+           emp.activo,
+           (SELECT COUNT(*) FROM comanda_checklist ck WHERE ck.completado_por = emp.id AND ck.completado = 1) AS checks_completados,
+           (SELECT COUNT(*) FROM comanda_etapas e WHERE e.rol_id = emp.rol_id) AS etapas_de_su_rol,
+           (SELECT MAX(s.login_at) FROM sesiones_empleados s WHERE s.empleado_id = emp.id) AS ultimo_login_at,
+           CASE WHEN EXISTS (
+             SELECT 1 FROM sesiones_empleados s
+             WHERE s.empleado_id = emp.id AND s.logout_at IS NULL AND s.expires_at > ?
+           ) THEN 1 ELSE 0 END AS sesion_activa
+         FROM empleados emp
+         INNER JOIN roles r ON r.id = emp.rol_id
+         ORDER BY r.id ASC, emp.nombre ASC`,
+      )
+      .all(nowIso);
 
     const porRolRows = this.db
       .prepare<RoleMetricRow>(
         `SELECT
            r.codigo AS rol_codigo,
            r.nombre AS rol_nombre,
-           COUNT(ci.id) AS total_items,
-           COALESCE(SUM(CASE WHEN ci.estado = 'completado' THEN 1 ELSE 0 END), 0) AS completados,
-           COALESCE(SUM(CASE WHEN ci.estado = 'en_progreso' THEN 1 ELSE 0 END), 0) AS en_progreso,
-           COALESCE(SUM(CASE WHEN ci.estado = 'pendiente' THEN 1 ELSE 0 END), 0) AS pendientes
+           (SELECT COUNT(*) FROM comanda_etapas e WHERE e.rol_id = r.id) AS etapas_total,
+           (SELECT COUNT(*) FROM comanda_etapas e WHERE e.rol_id = r.id AND e.estado = 'completada') AS etapas_completadas,
+           (SELECT COUNT(*) FROM comanda_etapas e WHERE e.rol_id = r.id AND e.estado = 'en_proceso') AS etapas_en_proceso,
+           (SELECT COUNT(*) FROM comanda_checklist ck INNER JOIN comanda_etapas e ON e.id = ck.etapa_id WHERE e.rol_id = r.id) AS checks_total,
+           (SELECT COUNT(*) FROM comanda_checklist ck INNER JOIN comanda_etapas e ON e.id = ck.etapa_id WHERE e.rol_id = r.id AND ck.completado = 1) AS checks_completados
          FROM roles r
-         LEFT JOIN comanda_items ci ON ci.rol_id = r.id
-         GROUP BY r.id, r.codigo, r.nombre, r.orden_flujo
-         ORDER BY r.orden_flujo ASC`,
+         ORDER BY r.id ASC`,
       )
       .all();
 
-    const totalComandas = porComandaRows.length;
-    const comandasEnProgreso = porComandaRows.filter((c) => c.estado === 'en_progreso').length;
-    const comandasListas = porComandaRows.filter(
-      (c) => c.estado === 'lista' || c.estado === 'entregada',
-    ).length;
+    const porComanda = porComandaRows.map((row) => {
+      const progresoPct = computeComandaProgressPct(
+        row.checks_total,
+        row.checks_completados,
+        row.etapas_total,
+        row.etapas_completadas,
+      );
+      return {
+        id: row.id,
+        codigoComanda: row.codigo_comanda,
+        proyectoNombre: row.proyecto_nombre,
+        clienteNombre: row.cliente_nombre,
+        estadoGeneral: row.estado_general,
+        itemsResumen: buildItemsResumen(itemsByComanda.get(row.id) ?? []),
+        progresoPct,
+        etapasTotal: row.etapas_total,
+        etapasCompletadas: row.etapas_completadas,
+        checksTotal: row.checks_total,
+        checksCompletados: row.checks_completados,
+        costoMaterialesUsd: roundUsd(row.costo_materiales_usd),
+        precioVentaUsd: row.precio_venta_usd,
+        updatedAt: row.updated_at,
+      };
+    });
+
+    const totalComandas = porComanda.length;
     const progresoPromedioPct =
       totalComandas > 0
-        ? Math.round(
-            porComandaRows.reduce((acc, c) => acc + c.progreso_pct, 0) / totalComandas,
-          )
+        ? Math.round(porComanda.reduce((acc, c) => acc + c.progresoPct, 0) / totalComandas)
         : 0;
-    const totalItems = porComandaRows.reduce((acc, c) => acc + c.items_total, 0);
-    const itemsCompletados = porComandaRows.reduce(
-      (acc, c) => acc + c.items_completados,
-      0,
-    );
 
     return {
       resumen: {
         totalComandas,
-        comandasEnProgreso,
-        comandasListas,
+        comandasEnProceso: porComanda.filter((c) => c.estadoGeneral === 'en_proceso').length,
+        comandasCompletadas: porComanda.filter((c) => c.estadoGeneral === 'completada').length,
+        comandasEntregadas: porComanda.filter((c) => c.estadoGeneral === 'entregada').length,
         progresoPromedioPct,
-        totalItems,
-        itemsCompletados,
+        totalEtapas: porComanda.reduce((acc, c) => acc + c.etapasTotal, 0),
+        etapasCompletadas: porComanda.reduce((acc, c) => acc + c.etapasCompletadas, 0),
+        totalChecks: porComanda.reduce((acc, c) => acc + c.checksTotal, 0),
+        checksCompletados: porComanda.reduce((acc, c) => acc + c.checksCompletados, 0),
       },
-      porComanda: porComandaRows.map((row) => ({
-        id: row.id,
-        codigo: row.codigo,
-        titulo: row.titulo,
-        proyectoNombre: row.proyecto_nombre,
-        clienteNombre: row.cliente_nombre,
-        estado: row.estado,
-        prioridad: row.prioridad,
-        progresoPct: row.progreso_pct,
-        itemsTotal: row.items_total,
-        itemsCompletados: row.items_completados,
-        itemsEnProgreso: row.items_en_progreso,
-        precioVentaUsd: row.precio_venta_usd,
-      })),
-      porTrabajador: porTrabajadorRows.map((row) => ({
-        trabajadorId: row.trabajador_id,
+      porComanda,
+      porEmpleado: porEmpleadoRows.map((row) => ({
+        empleadoId: row.empleado_id,
         nombre: row.nombre,
         usuario: row.usuario,
         rolCodigo: row.rol_codigo,
         rolNombre: row.rol_nombre,
-        totalAsignados: row.total_asignados,
-        completados: row.completados,
-        enProgreso: row.en_progreso,
-        pendientes: row.pendientes,
-        progresoPct:
-          row.total_asignados > 0
-            ? Math.round((row.completados / row.total_asignados) * 100)
-            : 0,
+        activo: row.activo === 1,
+        checksCompletados: row.checks_completados,
+        etapasDeSuRol: row.etapas_de_su_rol,
+        ultimoLoginAt: row.ultimo_login_at,
+        sesionActiva: row.sesion_activa === 1,
       })),
       porRol: porRolRows.map((row) => ({
         rolCodigo: row.rol_codigo,
         rolNombre: row.rol_nombre,
-        totalItems: row.total_items,
-        completados: row.completados,
-        enProgreso: row.en_progreso,
-        pendientes: row.pendientes,
-        progresoPct:
-          row.total_items > 0
-            ? Math.round((row.completados / row.total_items) * 100)
-            : 0,
+        etapasTotal: row.etapas_total,
+        etapasCompletadas: row.etapas_completadas,
+        etapasEnProceso: row.etapas_en_proceso,
+        checksTotal: row.checks_total,
+        checksCompletados: row.checks_completados,
+        progresoPct: computeComandaProgressPct(
+          row.checks_total,
+          row.checks_completados,
+          row.etapas_total,
+          row.etapas_completadas,
+        ),
       })),
     };
   }
