@@ -7,6 +7,14 @@ import type {
 } from './domain/model/operations';
 import type { SignSpec } from './domain/model/SignSpec';
 import type { JobType, LedColorKey, WallStyle } from './domain/model/types';
+import type {
+  AuthPort,
+  CatalogPort,
+  MetricsPort,
+  OperationsPort,
+  PublicTrackingPort,
+  TokenStorePort,
+} from './application/ports/operations';
 import { BuildQuoteDocument } from './application/use-cases/BuildQuoteDocument';
 import { AddToCart, ClearCart, ListCart, RemoveFromCart } from './application/use-cases/cart';
 import { LoadDraft, SaveDraft } from './application/use-cases/draft';
@@ -38,8 +46,7 @@ import {
 } from './application/use-cases/pricing';
 import { CopyQuoteToClipboard } from './application/use-cases/WhatsAppMessage';
 import { BrowserClipboard } from './infrastructure/browser/BrowserClipboard';
-import { createDemoOperationsAdapters } from './infrastructure/demo/DemoOperationsAdapters';
-import { ApiClient } from './infrastructure/http/ApiClient';
+import { ApiClient, ApiError } from './infrastructure/http/ApiClient';
 import { createHttpOperationsAdapters } from './infrastructure/http/HttpOperationsAdapters';
 import { ThreeSignRenderer } from './infrastructure/rendering/ThreeSignRenderer';
 import {
@@ -50,6 +57,7 @@ import {
   StorageQuoteSequence,
   type KeyValueStorage,
 } from './infrastructure/storage/StorageRepositories';
+import logoUrl from './presentation/assets/pugblicidad-logo.webp';
 import { AppStore, type AppState, type TabId } from './presentation/state/AppStore';
 import {
   OperationsStore,
@@ -69,6 +77,74 @@ import { PrintView } from './presentation/views/PrintView';
 import { TallerView } from './presentation/views/TallerView';
 import { ToastView } from './presentation/views/ToastView';
 import { ViewportController } from './presentation/views/ViewportController';
+import { escapeHtml } from './shared/format';
+
+type ThemeMode = 'light' | 'dark';
+const THEME_STORAGE_KEY = 'pugblicidad.theme';
+
+const MOON_ICON =
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>';
+
+const SUN_ICON =
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>';
+
+interface OperationsBundle {
+  tokenStore: TokenStorePort;
+  auth: AuthPort;
+  publicTracking: PublicTrackingPort;
+  operations: OperationsPort;
+  catalog: CatalogPort;
+  metrics: MetricsPort;
+}
+
+function createOfflineOperationsAdapters(): OperationsBundle {
+  const unavailable = (): never => {
+    throw new ApiError(
+      503,
+      'El servicio operativo no está conectado en este momento.',
+      'OFFLINE',
+    );
+  };
+  return {
+    tokenStore: {
+      getToken: () => null,
+      setToken: () => undefined,
+    },
+    auth: {
+      login: async () => unavailable(),
+      logout: async () => undefined,
+      me: async () => unavailable(),
+    },
+    publicTracking: {
+      lookupByCodigo: async () => unavailable(),
+    },
+    operations: {
+      listComandas: async () => unavailable(),
+      getComandaDetail: async () => unavailable(),
+      createComanda: async () => unavailable(),
+      updateComandaEstado: async () => unavailable(),
+      toggleChecklistItem: async () => unavailable(),
+      addAdjunto: async () => unavailable(),
+    },
+    catalog: {
+      listRoles: async () => unavailable(),
+      listEmpleados: async () => unavailable(),
+      createEmpleado: async () => unavailable(),
+      updateEmpleado: async () => unavailable(),
+      listSesiones: async () => unavailable(),
+      listClientes: async () => unavailable(),
+      createCliente: async () => unavailable(),
+      listProyectos: async () => unavailable(),
+      createProyecto: async () => unavailable(),
+      listMateriales: async () => unavailable(),
+      createMaterial: async () => unavailable(),
+      updateMaterial: async () => unavailable(),
+    },
+    metrics: {
+      getProgressMetrics: async () => unavailable(),
+    },
+  };
+}
 
 function resolveStorage(): KeyValueStorage {
   try {
@@ -78,6 +154,25 @@ function resolveStorage(): KeyValueStorage {
     return window.localStorage;
   } catch {
     return new MemoryStorage();
+  }
+}
+
+function loadTheme(storage: KeyValueStorage): ThemeMode {
+  const saved = storage.getItem(THEME_STORAGE_KEY);
+  return saved === 'dark' ? 'dark' : 'light';
+}
+
+function applyTheme(theme: ThemeMode, toggleBtn: HTMLElement | null): void {
+  document.documentElement.dataset.theme = theme;
+  const metaTheme = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+  if (metaTheme) {
+    metaTheme.content = theme === 'dark' ? '#0A0A0B' : '#FFFFFF';
+  }
+  if (toggleBtn) {
+    toggleBtn.innerHTML = theme === 'dark' ? SUN_ICON : MOON_ICON;
+    const label = theme === 'dark' ? 'Cambiar a tema claro' : 'Cambiar a tema oscuro';
+    toggleBtn.setAttribute('aria-label', label);
+    toggleBtn.setAttribute('title', label);
   }
 }
 
@@ -114,8 +209,15 @@ function maskTallerCostsDom(): void {
 }
 
 async function bootstrap(): Promise<void> {
-  // 1. Infraestructura del cotizador 3D (existente, intacta)
   const storage = resolveStorage();
+  const logoImg = document.getElementById('brand-logo-img') as HTMLImageElement | null;
+  if (logoImg) logoImg.src = logoUrl;
+
+  const themeToggleBtn = document.getElementById('theme-toggle-btn');
+  let currentTheme: ThemeMode = loadTheme(storage);
+  applyTheme(currentTheme, themeToggleBtn);
+
+  // 1. Infraestructura del cotizador 3D (existente, intacta)
   const configRepo = new StoragePricingConfigRepository(storage);
   const cartRepo = new StorageCartRepository(storage);
   const draftRepo = new StorageDraftRepository(storage);
@@ -123,11 +225,33 @@ async function bootstrap(): Promise<void> {
   const clipboard = new BrowserClipboard();
   const signRenderer = new ThreeSignRenderer();
 
-  // 2. Detección automática API SQLite vs Modo Demo estático (GitHub Pages)
+  // 2. Detección de API real. Demo SOLO bajo VITE_ENABLE_DEMO === 'true' (import dinámico).
   const probeClient = new ApiClient('');
   const apiOnline = await probeClient.probeHealth(1200);
-  const opsBundle = apiOnline ? createHttpOperationsAdapters('') : createDemoOperationsAdapters();
-  const backendMode = apiOnline ? 'api' : 'demo';
+  const demoEnabled = import.meta.env.VITE_ENABLE_DEMO === 'true';
+
+  let opsBundle: OperationsBundle;
+  let backendMode: 'api' | 'demo' = 'api';
+  let isDemoMode = false;
+  let serviceAvailable = true;
+
+  if (apiOnline) {
+    opsBundle = createHttpOperationsAdapters('');
+    backendMode = 'api';
+    isDemoMode = false;
+    serviceAvailable = true;
+  } else if (demoEnabled) {
+    const { createDemoOperationsAdapters } = await import('./infrastructure/demo/DemoOperationsAdapters');
+    opsBundle = createDemoOperationsAdapters();
+    backendMode = 'demo';
+    isDemoMode = true;
+    serviceAvailable = true;
+  } else {
+    opsBundle = createOfflineOperationsAdapters();
+    backendMode = 'api';
+    isDemoMode = false;
+    serviceAvailable = false;
+  }
 
   // 3. Casos de uso y stores
   const store = new AppStore({
@@ -167,9 +291,10 @@ async function bootstrap(): Promise<void> {
       saveMaterial: new SaveMaterial(opsBundle.catalog),
     },
     backendMode,
+    { isDemoMode, serviceAvailable },
   );
 
-  // 4. Vistas existentes (NO reescritas) y nuevas vistas
+  // 4. Vistas existentes (NO reescritas) y vistas rediseñadas
   const toastView = new ToastView(document.getElementById('toasts')!);
   const viewport = new ViewportController(signRenderer);
   const cotizadorView = new CotizadorView(store);
@@ -187,8 +312,6 @@ async function bootstrap(): Promise<void> {
   );
 
   const brandName = document.getElementById('brand-name')!;
-  const brandPill = document.getElementById('brand-pill')!;
-  const modeBadge = document.getElementById('backend-mode-badge')!;
   const mainNav = document.getElementById('main-nav')!;
   const btnSendToComanda = document.getElementById('btn-send-to-comanda')!;
   const clientSection = document.getElementById('tab-cliente')!;
@@ -245,56 +368,36 @@ async function bootstrap(): Promise<void> {
 
     if (!user) {
       mainNav.innerHTML = `
-        <button type="button" id="tab-btn-landing" data-action="nav-page" data-arg="landing" class="tab-btn ${page === 'landing' ? 'is-active' : ''}">Inicio</button>
-        <button type="button" id="tab-btn-consulta" data-action="nav-page" data-arg="consulta" class="tab-btn ${page === 'consulta' ? 'is-active' : ''}">Consultar Comanda</button>
-        <button type="button" id="tab-btn-login" data-action="nav-page" data-arg="login" class="tab-btn ${page === 'login' ? 'is-active' : ''}">Acceso Equipo</button>
+        <button type="button" id="tab-btn-consulta" data-action="nav-page" data-arg="consulta" class="tab-btn ${page === 'consulta' ? 'is-active' : ''}">Clientes</button>
+        <button type="button" id="tab-btn-login" data-action="nav-page" data-arg="login" class="tab-btn ${page === 'login' ? 'is-active' : ''}">Trabajadores</button>
       `;
       return;
     }
 
     if (!user.esAdmin) {
       mainNav.innerHTML = `
-        <button type="button" id="tab-btn-operaciones" data-action="nav-page" data-arg="operaciones" class="tab-btn ${page === 'operaciones' ? 'is-active' : ''}">Mi Bandeja (${user.rolNombre})</button>
+        <button type="button" id="tab-btn-operaciones" data-action="nav-page" data-arg="operaciones" class="tab-btn ${page === 'operaciones' ? 'is-active' : ''}">Mi Bandeja (${escapeHtml(user.rolNombre)})</button>
         <button type="button" id="tab-btn-taller" data-action="nav-page" data-arg="taller" class="tab-btn ${page === 'taller' ? 'is-active' : ''}">Modo Taller 3D</button>
-        <button type="button" id="tab-btn-logout" data-action="logout" class="tab-btn is-logout">Cerrar sesión</button>
+        <button type="button" id="tab-btn-logout" data-action="logout" class="tab-btn is-logout">Salir</button>
       `;
       return;
     }
 
     mainNav.innerHTML = `
-      <button type="button" id="tab-btn-operaciones" data-action="nav-page" data-arg="operaciones" class="tab-btn ${page === 'operaciones' ? 'is-active' : ''}">Tablero &amp; Comandas</button>
+      <button type="button" id="tab-btn-operaciones" data-action="nav-page" data-arg="operaciones" class="tab-btn ${page === 'operaciones' ? 'is-active' : ''}">Tablero</button>
       <button type="button" id="tab-btn-cotizador" data-action="nav-page" data-arg="cotizador" class="tab-btn ${page === 'cotizador' ? 'is-active' : ''}">Cotizador 3D</button>
       <button type="button" id="tab-btn-cliente" data-action="nav-page" data-arg="cliente" class="tab-btn ${page === 'cliente' ? 'is-active' : ''}">Vista Cliente</button>
-      <button type="button" id="tab-btn-taller" data-action="nav-page" data-arg="taller" class="tab-btn ${page === 'taller' ? 'is-active' : ''}">Modo Taller</button>
-      <button type="button" id="tab-btn-costos" data-action="nav-page" data-arg="costos" class="tab-btn ${page === 'costos' ? 'is-active' : ''}">Costos &amp; Materiales</button>
-      <button type="button" id="tab-btn-logout" data-action="logout" class="tab-btn is-logout">Cerrar sesión</button>
+      <button type="button" id="tab-btn-taller" data-action="nav-page" data-arg="taller" class="tab-btn ${page === 'taller' ? 'is-active' : ''}">Taller</button>
+      <button type="button" id="tab-btn-costos" data-action="nav-page" data-arg="costos" class="tab-btn ${page === 'costos' ? 'is-active' : ''}">Costos</button>
+      <button type="button" id="tab-btn-logout" data-action="logout" class="tab-btn is-logout">Salir</button>
     `;
   };
 
   const renderAll = (): void => {
     const appState = store.getState();
     const opsState = opsStore.getState();
-    const companyName = appState.config.companyName || 'Agencia Pugblicidad';
 
-    brandName.textContent = companyName;
-    modeBadge.textContent =
-      opsState.backendMode === 'api' ? 'SQLite Live (/api)' : 'Modo Demo (localStorage)';
-    modeBadge.classList.toggle('is-api', opsState.backendMode === 'api');
-    modeBadge.classList.toggle('is-demo', opsState.backendMode === 'demo');
-
-    if (!opsState.user) {
-      brandPill.textContent =
-        opsState.page === 'consulta'
-          ? 'SEGUIMIENTO'
-          : opsState.page === 'login'
-            ? 'ACCESO EQUIPO'
-            : 'TALLER VISUAL';
-    } else if (opsState.user.esAdmin) {
-      brandPill.textContent = 'ADMIN · 3D';
-    } else {
-      brandPill.textContent = `TALLER · ${opsState.user.rolNombre.toUpperCase()}`;
-    }
-
+    brandName.textContent = 'Pugblicidad';
     renderDynamicNav(opsState);
 
     for (const id of allPages) {
@@ -331,7 +434,7 @@ async function bootstrap(): Promise<void> {
     }
 
     if (opsState.page === 'landing') {
-      landingView.render(opsState, companyName);
+      landingView.render(opsState);
     } else if (opsState.page === 'consulta') {
       lookupView.render(opsState);
     } else if (opsState.page === 'login') {
@@ -367,6 +470,28 @@ async function bootstrap(): Promise<void> {
     const arg = target.dataset.arg ?? '';
 
     switch (action) {
+      case 'toggle-theme':
+        currentTheme = currentTheme === 'dark' ? 'light' : 'dark';
+        storage.setItem(THEME_STORAGE_KEY, currentTheme);
+        applyTheme(currentTheme, themeToggleBtn);
+        break;
+      case 'contact-whatsapp': {
+        const s = opsStore.getState();
+        landingView.openWhatsApp(s.backendMode, s.serviceAvailable);
+        break;
+      }
+      case 'carousel-prev':
+        landingView.prevSlide();
+        break;
+      case 'carousel-next':
+        landingView.nextSlide();
+        break;
+      case 'carousel-dot':
+        landingView.goToSlide(Number(target.dataset.idx ?? 0));
+        break;
+      case 'toggle-services':
+        landingView.toggleServices();
+        break;
       case 'nav-page':
       case 'tab':
         if (arg === 'cotizador') {
@@ -405,7 +530,7 @@ async function bootstrap(): Promise<void> {
         loginView.togglePasswordVisibility();
         break;
       case 'fill-login':
-        loginView.setCredentials(target.dataset.user ?? '', target.dataset.pass ?? '');
+        loginView.setUsername(target.dataset.user ?? '');
         break;
       case 'ops-subtab':
         opsStore.setOpsSubTab(arg as OperationsSubTab);
@@ -777,12 +902,14 @@ async function bootstrap(): Promise<void> {
 
   // Render inicial inmediato en Landing (o restaura sesión activa si existe)
   renderAll();
-  await opsStore.restoreSession();
+  if (serviceAvailable) {
+    await opsStore.restoreSession();
+  }
 
-  // Deep-link opcional para consulta pública: ?codigo=CMD-2026-0001
+  // Deep-link opcional para consulta pública: ?codigo=...
   const params = new URLSearchParams(window.location.search);
   const queryCode = params.get('codigo');
-  if (queryCode && !opsStore.getState().user) {
+  if (queryCode && !opsStore.getState().user && serviceAvailable) {
     opsStore.setPage('consulta');
     await opsStore.lookupComanda(queryCode);
   }

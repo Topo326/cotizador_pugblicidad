@@ -1,44 +1,30 @@
 <!doctype html>
-<html lang="es">
+<html lang="es" data-theme="light">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#111111" />
-    <title>Agencia Pugblicidad — Cotizador 3D</title>
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'" />
+    <meta name="theme-color" content="#FFFFFF" />
+    <title>Pugblicidad</title>
     <link
       rel="icon"
-      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 44 44'%3E%3Crect width='44' height='44' rx='10' fill='%23111'/%3E%3Crect x='10' y='9' width='24' height='26' rx='9' fill='%231a1a1a' stroke='%23fff' stroke-width='2.2'/%3E%3Crect x='16' y='24' width='12' height='7' rx='3.5' fill='%23ff6b00'/%3E%3C/svg%3E"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 44 44'%3E%3Crect width='44' height='44' rx='10' fill='%23FFFFFF'/%3E%3Crect x='10' y='9' width='24' height='26' rx='9' fill='%23FFFFFF' stroke='%230A0A0B' stroke-width='2.4'/%3E%3Crect x='14' y='16' width='16' height='6' rx='3' fill='%23F8AE10'/%3E%3C/svg%3E"
     />
   </head>
   <body>
     <div id="app-shell">
       <!-- ============ ENCABEZADO ============ -->
       <header class="topbar">
-        <div class="brand">
+        <button type="button" class="brand brand-home-btn" data-action="nav-page" data-arg="landing" aria-label="Pugblicidad - Inicio">
           <div class="brand-logo">
-            <svg viewBox="0 0 44 44" fill="none" aria-label="Logo Agencia Pugblicidad">
-              <path d="M9 14L4 21L10 23L13 15L9 14Z" fill="#FF6B00" />
-              <path d="M35 14L40 21L34 23L31 15L35 14Z" fill="#FF6B00" />
-              <rect x="10" y="9" width="24" height="26" rx="9" fill="#1A1A1A" stroke="#FFF" stroke-width="2.2" />
-              <rect x="13" y="16" width="8" height="5.5" rx="2" fill="#111" stroke="#FF6B00" stroke-width="1.8" />
-              <rect x="23" y="16" width="8" height="5.5" rx="2" fill="#111" stroke="#FF6B00" stroke-width="1.8" />
-              <line x1="21" y1="18.5" x2="23" y2="18.5" stroke="#FF6B00" stroke-width="1.8" />
-              <circle cx="17" cy="18.7" r="1.1" fill="#FFF" />
-              <circle cx="27" cy="18.7" r="1.1" fill="#FFF" />
-              <rect x="16" y="24" width="12" height="7" rx="3.5" fill="#FF6B00" />
-              <circle cx="22" cy="26.8" r="1.5" fill="#111" />
-            </svg>
+            <img id="brand-logo-img" alt="Pugblicidad" />
           </div>
-          <div>
-            <h1>
-              <span id="brand-name">Agencia Pugblicidad</span>
-              <span id="brand-pill" class="pill">TALLER VISUAL</span>
-              <span id="backend-mode-badge" class="mode-badge is-demo" title="Estado de conexión con el servidor operativo">Verificando…</span>
-            </h1>
-            <p class="muted small">Visor WebGL interactivo · Fachadas ACM · Corpóreos · Caja de luz · Neón Flex</p>
-          </div>
+          <span id="brand-name" class="brand-wordmark">Pugblicidad</span>
+        </button>
+        <div class="topbar-right">
+          <nav class="tabs" id="main-nav" aria-label="Navegación principal"></nav>
+          <button type="button" id="theme-toggle-btn" class="theme-toggle" data-action="toggle-theme" aria-label="Cambiar tema" title="Cambiar tema"></button>
         </div>
-        <nav class="tabs" id="main-nav" aria-label="Secciones"></nav>
       </header>
 
       <main class="content">
@@ -323,7 +309,7 @@
               <div class="row between client-head">
                 <div class="row">
                   <div class="logo-chip">P</div>
-                  <div><div id="client-brand" class="upper brand-sm">Agencia Pugblicidad</div><div id="client-project" class="accent small bold">Propuesta Visual 3D</div></div>
+                  <div><div id="client-brand" class="upper brand-sm">Pugblicidad</div><div id="client-project" class="accent small bold">Propuesta Visual 3D</div></div>
                 </div>
                 <button type="button" id="btn-client-price" class="btn-mini" data-action="toggle-client-price">Ocultar precio</button>
               </div>
@@ -355,7 +341,7 @@
           </div>
           <div class="card card-accent row between wrap">
             <div>
-              <div class="row"><span class="dot"></span><span class="accent upper bold small">Agencia Pugblicidad — Orden de producción</span></div>
+              <div class="row"><span class="dot"></span><span class="accent upper bold small">Pugblicidad — Orden de producción</span></div>
               <h2 id="tv-title" class="tv-title">—</h2>
             </div>
             <span id="tv-dims" class="pill big">—</span>
@@ -390,7 +376,7 @@
         <section id="tab-costos" class="tab-panel hidden">
           <div class="card row between wrap">
             <div>
-              <h2 class="tv-title">Configurar costos — <span id="costs-brand">Agencia Pugblicidad</span></h2>
+              <h2 class="tv-title">Configurar costos — <span id="costs-brand">Pugblicidad</span></h2>
               <p class="muted small">Todos los valores en USD se guardan automáticamente en este navegador.</p>
             </div>
             <div class="row">

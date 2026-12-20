@@ -72,6 +72,8 @@ export interface PendingSignSpecPayload {
 export interface OperationsState {
   page: PageId;
   backendMode: OperationsBackendMode;
+  isDemoMode: boolean;
+  serviceAvailable: boolean;
   user: AuthUser | null;
   authLoading: boolean;
   authError: string | null;
@@ -174,10 +176,13 @@ export class OperationsStore {
   constructor(
     private readonly uc: OperationsUseCases,
     backendMode: OperationsBackendMode,
+    options?: { isDemoMode?: boolean; serviceAvailable?: boolean },
   ) {
     this.state = {
       page: 'landing',
       backendMode,
+      isDemoMode: options?.isDemoMode ?? backendMode === 'demo',
+      serviceAvailable: options?.serviceAvailable ?? true,
       user: null,
       authLoading: false,
       authError: null,

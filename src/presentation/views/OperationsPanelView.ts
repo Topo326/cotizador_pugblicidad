@@ -8,7 +8,7 @@ import type {
   CreateComandaProductItemInput,
   RoleCode,
 } from '../../domain/model/operations';
-import { escapeHtml, formatUSD } from '../../shared/format';
+import { escapeHtml, formatUSD, safeExternalUrl } from '../../shared/format';
 import {
   parseSignSpecJson,
   type OperationsState,
@@ -57,15 +57,6 @@ function estadoBadgeClass(estado: string): string {
   if (estado === 'completada' || estado === 'entregada') return 'badge-good';
   if (estado === 'en_proceso') return 'badge-progress';
   return 'badge-muted';
-}
-
-function safeHref(url: string): string {
-  try {
-    const parsed = new URL(url);
-    return parsed.protocol === 'https:' || parsed.protocol === 'http:' ? parsed.toString() : '#';
-  } catch {
-    return '#';
-  }
 }
 
 function formatDateTime(iso: string | null): string {
@@ -357,7 +348,7 @@ export class OperationsPanelView {
           <div class="row wrap">
             <span class="pill">${escapeHtml(user.rolNombre)}</span>
             <span class="badge ${state.backendMode === 'api' ? 'badge-good' : 'badge-warn'}">
-              ${state.backendMode === 'api' ? 'SQLite Live' : 'Modo Demo'}
+              ${state.backendMode === 'api' ? 'SQLite Live' : 'Entorno demo'}
             </span>
           </div>
           <h2 class="tv-title">Mi Bandeja — ${escapeHtml(user.nombre)}</h2>
@@ -449,7 +440,7 @@ export class OperationsPanelView {
           <div class="row wrap">
             <span class="pill">ADMINISTRADOR</span>
             <span class="badge ${state.backendMode === 'api' ? 'badge-good' : 'badge-warn'}">
-              ${state.backendMode === 'api' ? 'SQLite Live (ERD 12 tablas)' : 'Modo Demo (localStorage)'}
+              ${state.backendMode === 'api' ? 'Servidor conectado' : 'Entorno demo'}
             </span>
           </div>
           <h2 class="tv-title">Tablero de Control &amp; Comandas</h2>
@@ -831,17 +822,28 @@ export class OperationsPanelView {
       visibleAdjuntos.length > 0
         ? `<div class="attach-list">
             ${visibleAdjuntos
-              .map(
-                (a) => `
-                  <a class="attach-item" href="${escapeHtml(safeHref(a.urlExterna))}" target="_blank" rel="noopener noreferrer">
+              .map((a) => {
+                const safeUrl = safeExternalUrl(a.urlExterna);
+                if (!safeUrl) {
+                  return `
+                    <div class="attach-item attach-item-disabled">
+                      <div>
+                        <b class="small">${escapeHtml(a.nombreArchivo)}</b>
+                        <span class="muted tiny block">${escapeHtml(ADJUNTO_TIPO_LABELS[a.tipo] ?? a.tipo)} · Enlace no válido</span>
+                      </div>
+                    </div>
+                  `;
+                }
+                return `
+                  <a class="attach-item" href="${escapeHtml(safeUrl)}" target="_blank" rel="noopener noreferrer">
                     <div>
                       <b class="small">${escapeHtml(a.nombreArchivo)}</b>
                       <span class="muted tiny block">${escapeHtml(ADJUNTO_TIPO_LABELS[a.tipo] ?? a.tipo)} · ${escapeHtml(formatDateTime(a.createdAt))}${a.subidoPorNombre ? ` · por ${escapeHtml(a.subidoPorNombre)}` : ''}</span>
                     </div>
-                    <span class="accent tiny bold">Abrir ↗</span>
+                    <span class="accent tiny bold">Abrir</span>
                   </a>
-                `,
-              )
+                `;
+              })
               .join('')}
           </div>`
         : `<p class="muted tiny">Sin adjuntos disponibles para tu rol.</p>`;
@@ -1239,7 +1241,7 @@ export class OperationsPanelView {
         <div class="row between wrap">
           <div>
             <div class="row wrap">
-              <h3 class="card-title big-title">Catálogo de Materiales (${state.backendMode === 'api' ? 'SQLite Live' : 'Demo localStorage'})</h3>
+              <h3 class="card-title big-title">Catálogo de Materiales (${state.backendMode === 'api' ? 'Base de datos' : 'Entorno demo'})</h3>
               <span class="badge badge-sky">costo_unitario_actual</span>
             </div>
             <p class="muted small">
