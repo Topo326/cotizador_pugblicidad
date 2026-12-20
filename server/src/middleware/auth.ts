@@ -11,6 +11,9 @@ declare module 'fastify' {
   }
 }
 
+export const SESSION_COOKIE_NAME = 'pug_session';
+export const SESSION_TTL_SECONDS = 24 * 60 * 60;
+
 export function generateSessionToken(): string {
   return randomBytes(32).toString('base64url');
 }
@@ -19,12 +22,56 @@ export function hashSessionToken(token: string): string {
   return createHash('sha256').update(token, 'utf8').digest('hex');
 }
 
+export function buildSessionCookieHeader(token: string, maxAgeSeconds = SESSION_TTL_SECONDS): string {
+  const parts = [
+    `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}`,
+    'HttpOnly',
+    'SameSite=Strict',
+    'Path=/',
+    `Max-Age=${Math.max(0, Math.trunc(maxAgeSeconds))}`,
+  ];
+  if (process.env.NODE_ENV === 'production') {
+    parts.push('Secure');
+  }
+  return parts.join('; ');
+}
+
+export function buildClearSessionCookieHeader(): string {
+  return buildSessionCookieHeader('', 0);
+}
+
+export function parseCookieHeader(header: string | undefined): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (!header || typeof header !== 'string') return out;
+  for (const segment of header.split(';')) {
+    const idx = segment.indexOf('=');
+    if (idx <= 0) continue;
+    const key = segment.slice(0, idx).trim();
+    const rawVal = segment.slice(idx + 1).trim();
+    if (!key) continue;
+    try {
+      out[key] = decodeURIComponent(rawVal);
+    } catch {
+      out[key] = rawVal;
+    }
+  }
+  return out;
+}
+
 export function extractBearerToken(request: FastifyRequest): string | null {
   const header = request.headers.authorization;
   if (!header || typeof header !== 'string') return null;
   const match = /^Bearer\s+(.+)$/i.exec(header.trim());
   if (!match || !match[1]) return null;
   return match[1].trim();
+}
+
+export function extractSessionToken(request: FastifyRequest): string | null {
+  const bearer = extractBearerToken(request);
+  if (bearer) return bearer;
+  const cookies = parseCookieHeader(request.headers.cookie);
+  const cookieToken = cookies[SESSION_COOKIE_NAME];
+  return cookieToken && cookieToken.length > 0 ? cookieToken : null;
 }
 
 export interface AuthGuards {
@@ -49,7 +96,7 @@ export function createAuthGuards(authRepo: AuthRepository): AuthGuards {
     request.authSession = null;
     request.authUser = null;
 
-    const token = extractBearerToken(request);
+    const token = extractSessionToken(request);
     if (!token) return;
 
     const tokenHash = hashSessionToken(token);

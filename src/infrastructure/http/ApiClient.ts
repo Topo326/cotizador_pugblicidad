@@ -57,6 +57,7 @@ export class ApiClient {
       const response = await fetch(this.buildUrl(path), {
         method,
         headers,
+        credentials: 'include',
         body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
         signal: controller.signal,
       });

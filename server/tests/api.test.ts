@@ -172,7 +172,7 @@ describe('Agencia Pugblicidad API — ERD Oficial 12 tablas + 10 roles', () => {
     expect(inactiveLogin.statusCode).toBe(401);
   });
 
-  it('3. RBAC: Corte Láser marca su etapa en CMD-2026-0001, recibe 403 en otras etapas/admin y no ve costos ni comprobante', async () => {
+  it('3. RBAC: Corte Láser marca su etapa en PUG-9X4K2M, recibe 403 en otras etapas/admin y no ve costos ni comprobante', async () => {
     const laser = await loginAs(app, 'corte_laser', 'Taller123!');
 
     // 403 en endpoints solo-admin
@@ -227,7 +227,7 @@ describe('Agencia Pugblicidad API — ERD Oficial 12 tablas + 10 roles', () => {
       expect('costoUnitarioActual' in m).toBe(false);
     }
 
-    // Solo ve comandas con etapas de su rol (CMD-2026-0001) y NO ve costos/márgenes/precios
+    // Solo ve comandas con etapas de su rol (PUG-9X4K2M) y NO ve costos/márgenes/precios
     const list = (
       await app.inject({
         method: 'GET',
@@ -236,7 +236,7 @@ describe('Agencia Pugblicidad API — ERD Oficial 12 tablas + 10 roles', () => {
       })
     ).json<ComandaSummary[]>();
     expect(list).toHaveLength(1);
-    expect(list[0]!.codigoComanda).toBe('CMD-2026-0001');
+    expect(list[0]!.codigoComanda).toBe('PUG-9X4K2M');
     expect('costoMaterialesUsd' in list[0]!).toBe(false);
     expect('margenPct' in list[0]!).toBe(false);
     expect('precioVentaUsd' in list[0]!).toBe(false);
@@ -299,16 +299,16 @@ describe('Agencia Pugblicidad API — ERD Oficial 12 tablas + 10 roles', () => {
     expect(updatedLaserStage.checklist[0]!.completadoPor).toBe(laser.user.id);
   });
 
-  it('4. Público aislado: CMD-2026-0001 devuelve items, etapas y adjuntos diseno/referencia sin datos privados', async () => {
+  it('4. Público aislado: PUG-9X4K2M devuelve items, etapas y adjuntos diseno/referencia sin datos privados', async () => {
     const res = await app.inject({
       method: 'GET',
-      url: `/api/public/comandas/${encodeURIComponent('  cmd-2026-0001  ')}`,
+      url: `/api/public/comandas/${encodeURIComponent('  pug-9x4k2m  ')}`,
     });
     expect(res.statusCode).toBe(200);
 
     const body = res.json<PublicComandaView & Record<string, unknown>>();
-    expect(body.codigoComanda).toBe('CMD-2026-0001');
-    expect(body.clienteNombre).toBe('Yeidibeth Esperanza');
+    expect(body.codigoComanda).toBe('PUG-9X4K2M');
+    expect(body.clienteNombre).toBe('Yeidibeth E***');
     expect(body.items.some((i) => i.producto === 'Cuadro de fotografía en MDF')).toBe(true);
     expect(body.etapas.map((e) => e.orden)).toEqual([1, 2, 3, 4]);
     expect(body.adjuntos).toHaveLength(2);
@@ -337,7 +337,7 @@ describe('Agencia Pugblicidad API — ERD Oficial 12 tablas + 10 roles', () => {
     // Código inexistente -> 404 uniforme
     const missing = await app.inject({
       method: 'GET',
-      url: '/api/public/comandas/CMD-9999-9999',
+      url: '/api/public/comandas/PUG-ZZZZZZ',
     });
     expect(missing.statusCode).toBe(404);
   });
@@ -354,7 +354,7 @@ describe('Agencia Pugblicidad API — ERD Oficial 12 tablas + 10 roles', () => {
     const mdf = mats.find((m) => m.nombre === 'MDF')!;
     expect(mdf.costoUnitarioActual).toBe(22);
 
-    // CMD-2026-0001 histórica tiene MDF (2 * $22 = $44) + Vinilo (1.5 * $12 = $18) = $62
+    // PUG-9X4K2M histórica tiene MDF (2 * $22 = $44) + Vinilo (1.5 * $12 = $18) = $62
     const cmd1Before = (
       await app.inject({
         method: 'GET',

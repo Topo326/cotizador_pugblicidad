@@ -15,6 +15,7 @@ import {
   requireNumber,
   requirePositiveInt,
   requireString,
+  validateUsuario,
 } from '../utils/validation.js';
 
 const ROLE_CODES: readonly RoleCode[] = [
@@ -54,8 +55,8 @@ export function registerCatalogRoutes(
     }
 
     const created = catalogRepo.createEmpleado({
-      nombre: requireString(body, 'nombre'),
-      usuario: requireString(body, 'usuario'),
+      nombre: requireString(body, 'nombre', { maxLength: 120 }),
+      usuario: validateUsuario(body.usuario, 'usuario'),
       password,
       rolId: optionalPositiveInt(body, 'rolId'),
       rolCodigo: optionalEnum(body, 'rolCodigo', ROLE_CODES),

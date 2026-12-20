@@ -20,6 +20,7 @@ import {
   requireEnum,
   requireNumber,
   requirePositiveInt,
+  requireSafeHttpUrl,
   requireString,
 } from '../utils/validation.js';
 
@@ -48,8 +49,8 @@ const ROLE_CODES: readonly RoleCode[] = [
 function parseAdjuntoInput(raw: unknown): CreateAdjuntoRepoInput {
   const obj = asRecord(raw, 'adjunto');
   return {
-    nombreArchivo: requireString(obj, 'nombreArchivo'),
-    urlExterna: requireString(obj, 'urlExterna'),
+    nombreArchivo: requireString(obj, 'nombreArchivo', { maxLength: 200 }),
+    urlExterna: requireSafeHttpUrl(obj, 'urlExterna'),
     tipo: requireEnum(obj.tipo, ADJUNTO_TIPOS, 'tipo'),
   };
 }
@@ -152,10 +153,10 @@ export function registerComandaRoutes(
         {
           proyectoId,
           clienteId,
-          notasInternas: optionalString(body, 'notasInternas'),
-          especificacion3dJson: optionalString(body, 'especificacion3dJson'),
-          margenPct: optionalNumber(body, 'margenPct', { min: 0 }),
-          precioVentaUsd: optionalNumber(body, 'precioVentaUsd', { min: 0 }),
+          notasInternas: optionalString(body, 'notasInternas', { maxLength: 2000 }),
+          especificacion3dJson: optionalString(body, 'especificacion3dJson', { maxLength: 50_000 }),
+          margenPct: optionalNumber(body, 'margenPct', { min: 0, max: 1000 }),
+          precioVentaUsd: optionalNumber(body, 'precioVentaUsd', { min: 0, max: 1_000_000 }),
           items,
           etapas,
           materiales,

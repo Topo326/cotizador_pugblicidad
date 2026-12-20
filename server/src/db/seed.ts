@@ -402,8 +402,8 @@ export function seedDatabase(db: SqlDatabase): { seeded: boolean } {
       };
     };
 
-    // 6A. Comanda CMD-2026-0001 — Yeidibeth Esperanza (Cuadros Decorativos en MDF)
-    if (!findComanda.get('CMD-2026-0001')) {
+    // 6A. Comanda PUG-9X4K2M — Yeidibeth Esperanza (Cuadros Decorativos en MDF)
+    if (!findComanda.get('PUG-9X4K2M')) {
       const mats1 = [
         { nombre: 'MDF', cantidad: 2 },
         { nombre: 'Vinilo', cantidad: 1.5 },
@@ -412,7 +412,7 @@ export function seedDatabase(db: SqlDatabase): { seeded: boolean } {
       const { precioVenta: precioVenta1 } = calcPrecioVenta(mats1, margen1);
 
       const cmd1Res = insertComanda.run(
-        'CMD-2026-0001',
+        'PUG-9X4K2M',
         proyectoCuadrosId,
         yeidibethId,
         'en_proceso',
@@ -580,8 +580,8 @@ export function seedDatabase(db: SqlDatabase): { seeded: boolean } {
       ).changes;
     }
 
-    // 6B. Comanda CMD-2026-0002 — Café Central C.A. (Fachada ACM + Corpóreos 3D)
-    if (!findComanda.get('CMD-2026-0002')) {
+    // 6B. Comanda PUG-7R3N8V — Café Central C.A. (Fachada ACM + Corpóreos 3D)
+    if (!findComanda.get('PUG-7R3N8V')) {
       const mats2 = [
         { nombre: 'Alucobond', cantidad: 6.6 },
         { nombre: 'Acrílico', cantidad: 1.68 },
@@ -594,7 +594,7 @@ export function seedDatabase(db: SqlDatabase): { seeded: boolean } {
       const { precioVenta: precioVenta2 } = calcPrecioVenta(mats2, margen2);
 
       const cmd2Res = insertComanda.run(
-        'CMD-2026-0002',
+        'PUG-7R3N8V',
         proyectoFachadaId,
         cafeCentralId,
         'en_proceso',

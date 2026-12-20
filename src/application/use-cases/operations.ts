@@ -66,7 +66,6 @@ export class RestoreSession {
   ) {}
 
   async execute(): Promise<AuthUser | null> {
-    if (!this.tokenStore.getToken()) return null;
     try {
       return await this.auth.me();
     } catch {

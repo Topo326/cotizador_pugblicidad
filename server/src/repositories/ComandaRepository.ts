@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import type { SqlDatabase } from '../db/database.js';
 import { badRequest, forbidden, notFound } from '../errors.js';
 import type {
@@ -182,6 +183,32 @@ export function computeComandaProgressPct(
     return Math.round((etapasCompletadas / etapasTotal) * 100);
   }
   return 0;
+}
+
+const COMANDA_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const COMANDA_CODE_LENGTH = 6;
+
+export function generateComandaCodeCandidate(): string {
+  const bytes = randomBytes(COMANDA_CODE_LENGTH);
+  let suffix = '';
+  for (let i = 0; i < COMANDA_CODE_LENGTH; i += 1) {
+    suffix += COMANDA_CODE_ALPHABET[bytes[i]! % COMANDA_CODE_ALPHABET.length];
+  }
+  return `PUG-${suffix}`;
+}
+
+export function maskClientName(name: string): string {
+  const cleaned = name.trim().replace(/\s+/g, ' ');
+  if (!cleaned) return 'Cliente***';
+  const parts = cleaned.split(' ');
+  if (parts.length >= 2) {
+    return `${parts[0]} ${parts[1]!.charAt(0)}***`;
+  }
+  const word = parts[0]!;
+  if (word.length <= 2) {
+    return `${word.charAt(0)}***`;
+  }
+  return `${word.slice(0, 4)}***`;
 }
 
 export function buildItemsResumen(items: ReadonlyArray<{ producto: string; medida: string | null; cantidad: number }>): string {
@@ -621,7 +648,7 @@ export class ComandaRepository {
       estadoGeneral: row.estado_general,
       progresoPct,
       proyectoNombre: row.proyecto_nombre,
-      clienteNombre: row.cliente_nombre,
+      clienteNombre: maskClientName(row.cliente_nombre),
       createdAt: row.created_at,
       updatedAt: row.updated_at,
       especificacion3dJson: row.especificacion_3d_json,
@@ -632,23 +659,16 @@ export class ComandaRepository {
   }
 
   private nextCodigoComanda(): string {
-    const year = new Date().getUTCFullYear();
-    const prefix = `CMD-${year}-`;
-    const row = this.db
-      .prepare<{ codigo_comanda: string }, [string]>(
-        `SELECT codigo_comanda FROM comandas
-         WHERE codigo_comanda LIKE ?
-         ORDER BY codigo_comanda DESC
-         LIMIT 1`,
-      )
-      .get(`${prefix}%`);
-
-    let nextNum = 1;
-    if (row) {
-      const tail = Number.parseInt(row.codigo_comanda.slice(prefix.length), 10);
-      if (Number.isFinite(tail)) nextNum = tail + 1;
+    const existsStmt = this.db.prepare<{ id: number }, [string]>(
+      'SELECT id FROM comandas WHERE UPPER(TRIM(codigo_comanda)) = ? LIMIT 1',
+    );
+    for (let attempt = 0; attempt < 25; attempt += 1) {
+      const candidate = generateComandaCodeCandidate();
+      if (!existsStmt.get(candidate)) {
+        return candidate;
+      }
     }
-    return `${prefix}${String(nextNum).padStart(4, '0')}`;
+    throw new Error('No se pudo generar un código único de comanda.');
   }
 
   private resolveRoleId(rolId?: number, rolCodigo?: RoleCode): number {

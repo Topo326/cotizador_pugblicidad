@@ -34,6 +34,18 @@ import { ApiClient } from './ApiClient';
 
 const DEFAULT_TOKEN_KEY = 'pugblicidad_ops_token_v2';
 
+export class MemoryTokenStore implements TokenStorePort {
+  private token: string | null = null;
+
+  getToken(): string | null {
+    return this.token;
+  }
+
+  setToken(token: string | null): void {
+    this.token = token;
+  }
+}
+
 export class LocalStorageTokenStore implements TokenStorePort {
   constructor(private readonly key: string = DEFAULT_TOKEN_KEY) {}
 
@@ -236,7 +248,9 @@ export interface OperationsAdaptersBundle {
 }
 
 export function createHttpOperationsAdapters(baseUrl = ''): OperationsAdaptersBundle {
-  const tokenStore = new LocalStorageTokenStore();
+  // La sesión en modo API se mantiene vía cookie HttpOnly (pug_session);
+  // el token en memoria evita exponer credenciales en localStorage (XSS).
+  const tokenStore = new MemoryTokenStore();
   const apiClient = new ApiClient(baseUrl, tokenStore);
   return {
     tokenStore,

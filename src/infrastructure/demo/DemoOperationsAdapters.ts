@@ -39,8 +39,8 @@ import type {
 } from '../../domain/model/operations';
 import { ApiError } from '../http/ApiClient';
 
-const DEMO_STORAGE_KEY = 'pugblicidad_demo_ops_db_v2';
-const DEMO_TOKEN_KEY = 'pugblicidad_demo_ops_token_v2';
+const DEMO_STORAGE_KEY = 'pugblicidad_demo_ops_db_v3';
+const DEMO_TOKEN_KEY = 'pugblicidad_demo_ops_token_v3';
 const SEED_NOW = '2026-12-20T15:00:00.000Z';
 
 interface StoredEmpleado {
@@ -219,17 +219,46 @@ function buildItemsResumen(
     .join(', ');
 }
 
-function nextCodigoComanda(comandas: StoredComanda[]): string {
-  const year = new Date().getUTCFullYear();
-  const prefix = `CMD-${year}-`;
-  let max = 0;
-  for (const c of comandas) {
-    if (c.codigoComanda.startsWith(prefix)) {
-      const n = Number.parseInt(c.codigoComanda.slice(prefix.length), 10);
-      if (Number.isFinite(n) && n > max) max = n;
+const COMANDA_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const COMANDA_CODE_LENGTH = 6;
+
+function generateRandomComandaCode(): string {
+  const bytes = new Uint8Array(COMANDA_CODE_LENGTH);
+  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+    crypto.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < COMANDA_CODE_LENGTH; i += 1) {
+      bytes[i] = Math.floor(Math.random() * 256);
     }
   }
-  return `${prefix}${String(max + 1).padStart(4, '0')}`;
+  let suffix = '';
+  for (let i = 0; i < COMANDA_CODE_LENGTH; i += 1) {
+    suffix += COMANDA_CODE_ALPHABET[bytes[i]! % COMANDA_CODE_ALPHABET.length];
+  }
+  return `PUG-${suffix}`;
+}
+
+function nextCodigoComanda(comandas: StoredComanda[]): string {
+  const existing = new Set(comandas.map((c) => c.codigoComanda.trim().toUpperCase()));
+  for (let attempt = 0; attempt < 25; attempt += 1) {
+    const candidate = generateRandomComandaCode();
+    if (!existing.has(candidate)) return candidate;
+  }
+  throw new ApiError(500, 'No se pudo generar un código único de comanda.', 'INTERNAL_SERVER_ERROR');
+}
+
+function maskClientName(name: string): string {
+  const cleaned = name.trim().replace(/\s+/g, ' ');
+  if (!cleaned) return 'Cliente***';
+  const parts = cleaned.split(' ');
+  if (parts.length >= 2) {
+    return `${parts[0]} ${parts[1]!.charAt(0)}***`;
+  }
+  const word = parts[0]!;
+  if (word.length <= 2) {
+    return `${word.charAt(0)}***`;
+  }
+  return `${word.slice(0, 4)}***`;
 }
 
 const CAFE_CENTRAL_SPEC_3D = {
@@ -334,7 +363,7 @@ function createDemoSeedState(): DemoDatabaseState {
   const comandas: StoredComanda[] = [
     {
       id: 1,
-      codigoComanda: 'CMD-2026-0001',
+      codigoComanda: 'PUG-9X4K2M',
       proyectoId: 1,
       clienteId: 1,
       estadoGeneral: 'en_proceso',
@@ -347,7 +376,7 @@ function createDemoSeedState(): DemoDatabaseState {
     },
     {
       id: 2,
-      codigoComanda: 'CMD-2026-0002',
+      codigoComanda: 'PUG-7R3N8V',
       proyectoId: 2,
       clienteId: 2,
       estadoGeneral: 'en_proceso',
@@ -840,7 +869,7 @@ export function createDemoOperationsAdapters(): DemoOperationsAdaptersBundle {
           etapasCompletadas,
         ),
         proyectoNombre: proyecto?.nombre ?? '',
-        clienteNombre: cliente?.nombre ?? '',
+        clienteNombre: maskClientName(cliente?.nombre ?? ''),
         createdAt: comanda.createdAt,
         updatedAt: comanda.updatedAt,
         especificacion3dJson: comanda.especificacion3dJson,
