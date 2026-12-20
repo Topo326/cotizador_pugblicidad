@@ -1,0 +1,244 @@
+import type {
+  AuthPort,
+  CatalogPort,
+  MetricsPort,
+  OperationsPort,
+  PublicTrackingPort,
+  TokenStorePort,
+} from '../../application/ports/operations';
+import type {
+  AdjuntoRecord,
+  AuditoriaRecord,
+  AuthUser,
+  ClienteRecord,
+  ComandaDetail,
+  ComandaSummary,
+  CreateAdjuntoInput,
+  CreateClienteInput,
+  CreateComandaInput,
+  CreateMaterialInput,
+  CreateProyectoInput,
+  CreateTrabajadorInput,
+  ItemStatus,
+  LoginResult,
+  MaterialRecord,
+  ProgressMetrics,
+  ProyectoRecord,
+  PublicComandaView,
+  RoleInfo,
+  UpdateMaterialInput,
+  UpdateTrabajadorInput,
+  WorkerSummary,
+} from '../../domain/model/operations';
+import { ApiClient } from './ApiClient';
+
+const DEFAULT_TOKEN_KEY = 'pugblicidad_ops_token_v1';
+
+export class LocalStorageTokenStore implements TokenStorePort {
+  constructor(private readonly key: string = DEFAULT_TOKEN_KEY) {}
+
+  getToken(): string | null {
+    try {
+      return localStorage.getItem(this.key);
+    } catch {
+      return null;
+    }
+  }
+
+  setToken(token: string | null): void {
+    try {
+      if (token) localStorage.setItem(this.key, token);
+      else localStorage.removeItem(this.key);
+    } catch {
+      // Ignore storage errors (private mode / SSR / Node tests)
+    }
+  }
+}
+
+export class HttpAuthAdapter implements AuthPort {
+  constructor(private readonly api: ApiClient) {}
+
+  login(usuario: string, password: string): Promise<LoginResult> {
+    return this.api.request<LoginResult>('/api/auth/login', {
+      method: 'POST',
+      body: { usuario, password },
+      auth: false,
+    });
+  }
+
+  async logout(): Promise<void> {
+    await this.api.request<{ ok: boolean }>('/api/auth/logout', {
+      method: 'POST',
+    });
+  }
+
+  async me(): Promise<AuthUser> {
+    const res = await this.api.request<{ user: AuthUser }>('/api/auth/me', {
+      method: 'GET',
+    });
+    return res.user;
+  }
+}
+
+export class HttpPublicTrackingAdapter implements PublicTrackingPort {
+  constructor(private readonly api: ApiClient) {}
+
+  lookupByCodigo(codigo: string): Promise<PublicComandaView> {
+    const encoded = encodeURIComponent(codigo.trim().toUpperCase());
+    return this.api.request<PublicComandaView>(`/api/public/comandas/${encoded}`, {
+      method: 'GET',
+      auth: false,
+    });
+  }
+}
+
+export class HttpOperationsAdapter implements OperationsPort {
+  constructor(private readonly api: ApiClient) {}
+
+  listComandas(): Promise<ComandaSummary[]> {
+    return this.api.request<ComandaSummary[]>('/api/comandas', { method: 'GET' });
+  }
+
+  getComandaDetail(id: string): Promise<ComandaDetail> {
+    return this.api.request<ComandaDetail>(`/api/comandas/${encodeURIComponent(id)}`, {
+      method: 'GET',
+    });
+  }
+
+  createComanda(input: CreateComandaInput): Promise<ComandaDetail> {
+    return this.api.request<ComandaDetail>('/api/comandas', {
+      method: 'POST',
+      body: input,
+    });
+  }
+
+  updateItemEstado(
+    comandaId: string,
+    itemId: string,
+    estado: ItemStatus,
+    nota?: string,
+  ): Promise<ComandaDetail> {
+    return this.api.request<ComandaDetail>(
+      `/api/comandas/${encodeURIComponent(comandaId)}/items/${encodeURIComponent(itemId)}`,
+      {
+        method: 'PATCH',
+        body: nota !== undefined ? { estado, nota } : { estado },
+      },
+    );
+  }
+
+  addAdjunto(comandaId: string, input: CreateAdjuntoInput): Promise<AdjuntoRecord> {
+    return this.api.request<AdjuntoRecord>(
+      `/api/comandas/${encodeURIComponent(comandaId)}/adjuntos`,
+      {
+        method: 'POST',
+        body: input,
+      },
+    );
+  }
+
+  listAuditoria(comandaId: string): Promise<AuditoriaRecord[]> {
+    return this.api.request<AuditoriaRecord[]>(
+      `/api/comandas/${encodeURIComponent(comandaId)}/auditoria`,
+      { method: 'GET' },
+    );
+  }
+}
+
+export class HttpCatalogAdapter implements CatalogPort {
+  constructor(private readonly api: ApiClient) {}
+
+  listRoles(): Promise<RoleInfo[]> {
+    return this.api.request<RoleInfo[]>('/api/roles', { method: 'GET' });
+  }
+
+  listTrabajadores(): Promise<WorkerSummary[]> {
+    return this.api.request<WorkerSummary[]>('/api/trabajadores', { method: 'GET' });
+  }
+
+  createTrabajador(input: CreateTrabajadorInput): Promise<WorkerSummary> {
+    return this.api.request<WorkerSummary>('/api/trabajadores', {
+      method: 'POST',
+      body: input,
+    });
+  }
+
+  updateTrabajador(id: string, input: UpdateTrabajadorInput): Promise<WorkerSummary> {
+    return this.api.request<WorkerSummary>(`/api/trabajadores/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: input,
+    });
+  }
+
+  listClientes(): Promise<ClienteRecord[]> {
+    return this.api.request<ClienteRecord[]>('/api/clientes', { method: 'GET' });
+  }
+
+  createCliente(input: CreateClienteInput): Promise<ClienteRecord> {
+    return this.api.request<ClienteRecord>('/api/clientes', {
+      method: 'POST',
+      body: input,
+    });
+  }
+
+  listProyectos(): Promise<ProyectoRecord[]> {
+    return this.api.request<ProyectoRecord[]>('/api/proyectos', { method: 'GET' });
+  }
+
+  createProyecto(input: CreateProyectoInput): Promise<ProyectoRecord> {
+    return this.api.request<ProyectoRecord>('/api/proyectos', {
+      method: 'POST',
+      body: input,
+    });
+  }
+
+  listMateriales(): Promise<MaterialRecord[]> {
+    return this.api.request<MaterialRecord[]>('/api/materiales', { method: 'GET' });
+  }
+
+  createMaterial(input: CreateMaterialInput): Promise<MaterialRecord> {
+    return this.api.request<MaterialRecord>('/api/materiales', {
+      method: 'POST',
+      body: input,
+    });
+  }
+
+  updateMaterial(id: string, input: UpdateMaterialInput): Promise<MaterialRecord> {
+    return this.api.request<MaterialRecord>(`/api/materiales/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: input,
+    });
+  }
+}
+
+export class HttpMetricsAdapter implements MetricsPort {
+  constructor(private readonly api: ApiClient) {}
+
+  getProgressMetrics(): Promise<ProgressMetrics> {
+    return this.api.request<ProgressMetrics>('/api/metricas/avance', { method: 'GET' });
+  }
+}
+
+export interface OperationsAdaptersBundle {
+  tokenStore: TokenStorePort;
+  auth: AuthPort;
+  publicTracking: PublicTrackingPort;
+  operations: OperationsPort;
+  catalog: CatalogPort;
+  metrics: MetricsPort;
+  apiClient: ApiClient;
+}
+
+export function createHttpOperationsAdapters(baseUrl = ''): OperationsAdaptersBundle {
+  const tokenStore = new LocalStorageTokenStore();
+  const apiClient = new ApiClient(baseUrl, tokenStore);
+  return {
+    tokenStore,
+    apiClient,
+    auth: new HttpAuthAdapter(apiClient),
+    publicTracking: new HttpPublicTrackingAdapter(apiClient),
+    operations: new HttpOperationsAdapter(apiClient),
+    catalog: new HttpCatalogAdapter(apiClient),
+    metrics: new HttpMetricsAdapter(apiClient),
+  };
+}
