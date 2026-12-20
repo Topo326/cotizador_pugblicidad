@@ -19,12 +19,25 @@ export interface ApiRequestOptions {
 }
 
 const DEFAULT_TIMEOUT_MS = 10_000;
+const REMOTE_TIMEOUT_MS = 35_000;
+
+export function resolveApiBaseUrl(explicitBaseUrl?: string): string {
+  if (explicitBaseUrl !== undefined) {
+    return explicitBaseUrl.trim().replace(/\/+$/, '');
+  }
+  const rawEnv = (import.meta as { env?: Record<string, string | undefined> }).env?.VITE_API_URL;
+  return typeof rawEnv === 'string' ? rawEnv.trim().replace(/\/+$/, '') : '';
+}
 
 export class ApiClient {
+  private readonly baseUrl: string;
+
   constructor(
-    private readonly baseUrl: string = '',
+    baseUrl?: string,
     private readonly tokenStore?: TokenStorePort,
-  ) {}
+  ) {
+    this.baseUrl = resolveApiBaseUrl(baseUrl);
+  }
 
   private buildUrl(path: string): string {
     const cleanBase = this.baseUrl.replace(/\/+$/, '');
@@ -34,7 +47,8 @@ export class ApiClient {
 
   async request<T>(path: string, options: ApiRequestOptions = {}): Promise<T> {
     const method = options.method ?? 'GET';
-    const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+    const timeoutMs =
+      options.timeoutMs ?? (this.baseUrl.length > 0 ? REMOTE_TIMEOUT_MS : DEFAULT_TIMEOUT_MS);
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
 

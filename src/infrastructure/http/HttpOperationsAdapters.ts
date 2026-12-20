@@ -255,7 +255,7 @@ export interface OperationsAdaptersBundle {
   apiClient: ApiClient;
 }
 
-export function createHttpOperationsAdapters(baseUrl = ''): OperationsAdaptersBundle {
+export function createHttpOperationsAdapters(baseUrl?: string): OperationsAdaptersBundle {
   // La sesión en modo API se mantiene vía cookie HttpOnly (pug_session);
   // el token en memoria evita exponer credenciales en localStorage (XSS).
   const tokenStore = new MemoryTokenStore();

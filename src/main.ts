@@ -47,7 +47,7 @@ import {
 } from './application/use-cases/pricing';
 import { CopyQuoteToClipboard } from './application/use-cases/WhatsAppMessage';
 import { BrowserClipboard } from './infrastructure/browser/BrowserClipboard';
-import { ApiClient, ApiError } from './infrastructure/http/ApiClient';
+import { ApiClient, ApiError, resolveApiBaseUrl } from './infrastructure/http/ApiClient';
 import { createHttpOperationsAdapters } from './infrastructure/http/HttpOperationsAdapters';
 import { ThreeSignRenderer } from './infrastructure/rendering/ThreeSignRenderer';
 import {
@@ -228,8 +228,7 @@ async function bootstrap(): Promise<void> {
   const signRenderer = new ThreeSignRenderer();
 
   // 2. Detección de API real. Demo SOLO bajo VITE_ENABLE_DEMO === 'true' (import dinámico).
-  const probeClient = new ApiClient('');
-  const apiOnline = await probeClient.probeHealth(1200);
+  const apiBaseUrl = resolveApiBaseUrl();
   const demoEnabled = import.meta.env.VITE_ENABLE_DEMO === 'true';
 
   let opsBundle: OperationsBundle;
@@ -237,22 +236,35 @@ async function bootstrap(): Promise<void> {
   let isDemoMode = false;
   let serviceAvailable = true;
 
-  if (apiOnline) {
-    opsBundle = createHttpOperationsAdapters('');
+  if (apiBaseUrl.length > 0) {
+    // Backend remoto (ej. Render): evitar bloquear el arranque ante cold start.
+    const httpBundle = createHttpOperationsAdapters(apiBaseUrl);
+    opsBundle = httpBundle;
     backendMode = 'api';
     isDemoMode = false;
     serviceAvailable = true;
-  } else if (demoEnabled) {
-    const { createDemoOperationsAdapters } = await import('./infrastructure/demo/DemoOperationsAdapters');
-    opsBundle = createDemoOperationsAdapters();
-    backendMode = 'demo';
-    isDemoMode = true;
-    serviceAvailable = true;
+    void httpBundle.apiClient.probeHealth(20_000);
   } else {
-    opsBundle = createOfflineOperationsAdapters();
-    backendMode = 'api';
-    isDemoMode = false;
-    serviceAvailable = false;
+    const probeClient = new ApiClient('');
+    const apiOnline = await probeClient.probeHealth(1200);
+
+    if (apiOnline) {
+      opsBundle = createHttpOperationsAdapters('');
+      backendMode = 'api';
+      isDemoMode = false;
+      serviceAvailable = true;
+    } else if (demoEnabled) {
+      const { createDemoOperationsAdapters } = await import('./infrastructure/demo/DemoOperationsAdapters');
+      opsBundle = createDemoOperationsAdapters();
+      backendMode = 'demo';
+      isDemoMode = true;
+      serviceAvailable = true;
+    } else {
+      opsBundle = createOfflineOperationsAdapters();
+      backendMode = 'api';
+      isDemoMode = false;
+      serviceAvailable = false;
+    }
   }
 
   // 3. Casos de uso y stores
@@ -306,7 +318,7 @@ async function bootstrap(): Promise<void> {
   const costsView = new CostsView(store);
   const printView = new PrintView(document.getElementById('print-sheet')!);
 
-  const landingView = new LandingView(document.getElementById('tab-landing')!);
+  const landingView = new LandingView(document.getElementById('tab-landing')!, apiBaseUrl);
   const lookupView = new ClientLookupView(document.getElementById('tab-consulta')!);
   const loginView = new LoginView(document.getElementById('tab-login')!);
   const opsView = new OperationsPanelView(

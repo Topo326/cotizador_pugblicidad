@@ -137,15 +137,18 @@ export class LandingView {
   private autoplayId: number | null = null;
   private paused = false;
 
-  constructor(container: HTMLElement) {
+  private readonly apiBaseUrl: string;
+
+  constructor(container: HTMLElement, apiBaseUrl = '') {
     this.container = container;
+    this.apiBaseUrl = apiBaseUrl.trim().replace(/\/+$/, '');
   }
 
   /** Abre WhatsApp de forma segura sin exponer el número en HTML estático. */
   openWhatsApp(backendMode: OperationsState['backendMode'], serviceAvailable: boolean): void {
     const message = 'Hola Pugblicidad, me gustaría cotizar un proyecto.';
     if (backendMode === 'api' && serviceAvailable) {
-      const target = `/api/public/contact/whatsapp?text=${encodeURIComponent(message)}`;
+      const target = `${this.apiBaseUrl}/api/public/contact/whatsapp?text=${encodeURIComponent(message)}`;
       window.open(target, '_blank', 'noopener,noreferrer');
       return;
     }
