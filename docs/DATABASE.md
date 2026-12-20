@@ -1,369 +1,265 @@
 # Base de Datos — Agencia Pugblicidad (`cotizador_pugblicidad`)
 
-Esquema relacional diseñado en **SQLite** (modo WAL + integridad referencial `PRAGMA foreign_keys = ON`) con SQL estándar preparado para una migración directa a **PostgreSQL / Supabase**.
+Esquema relacional **oficial de 12 tablas** implementado en **SQLite** (modo WAL + `PRAGMA foreign_keys = ON`) con IDs enteros `INTEGER PRIMARY KEY AUTOINCREMENT`, preparado 1:1 para futura migración a **PostgreSQL / Supabase** (`SERIAL` / `GENERATED ALWAYS AS IDENTITY`).
 
 - Esquema DDL: [`server/src/db/schema.sql`](../server/src/db/schema.sql)
 - Adaptador: [`server/src/db/database.ts`](../server/src/db/database.ts)
-- Hashing de contraseñas: [`server/src/db/password.ts`](../server/src/db/password.ts) (`node:crypto` `scryptSync` + salt 16 bytes + `timingSafeEqual`)
+- Hashing de contraseñas: [`server/src/db/password.ts`](../server/src/db/password.ts) (`node:crypto` `scryptSync` + salt aleatorio 16B + `timingSafeEqual`)
 - Semilla idempotente: [`server/src/db/seed.ts`](../server/src/db/seed.ts)
 
 ---
 
-## 1. Diagrama Entidad-Relación (ERD)
+## 1. Diagrama Entidad-Relación (ERD Oficial — 12 tablas)
 
 ```mermaid
 erDiagram
-    roles ||--o{ trabajadores : "asigna rol"
-    roles ||--o{ comanda_items : "responsable de etapa"
-    trabajadores ||--o{ sesiones : "inicia"
-    trabajadores ||--o{ proyectos : "crea"
-    trabajadores ||--o{ comandas : "crea"
-    trabajadores ||--o{ comanda_items : "asignado a"
-    trabajadores ||--o{ comanda_items : "actualiza"
-    trabajadores ||--o{ adjuntos : "sube"
-    trabajadores ||--o{ auditoria_comandas : "ejecuta"
+    roles ||--o{ empleados : "asigna"
+    roles ||--o{ comanda_etapas : "responsable de"
+    empleados ||--o{ sesiones_empleados : "inicia"
+    empleados ||--o{ comanda_checklist : "completa"
+    empleados ||--o{ adjuntos : "sube"
 
     clientes ||--o{ proyectos : "contrata"
     clientes ||--o{ comandas : "titular de"
-
     proyectos ||--o{ comandas : "agrupa"
-    proyectos ||--o{ adjuntos : "documenta"
 
-    comandas ||--o{ comanda_items : "tiene checklist"
+    comandas ||--o{ comanda_items : "detalla"
+    comandas ||--o{ comanda_etapas : "avanza por"
     comandas ||--o{ comanda_materiales : "consume"
-    comandas ||--o{ adjuntos : "referencia"
-    comandas ||--o{ auditoria_comandas : "registra"
+    comandas ||--o{ adjuntos : "adjunta"
 
-    comanda_items ||--o{ auditoria_comandas : "origen de evento"
-    materiales ||--o{ comanda_materiales : "cotizado en"
+    comanda_etapas ||--o{ comanda_checklist : "verifica"
+    materiales ||--o{ comanda_materiales : "referenciado en"
 
     roles {
-        TEXT id PK
+        INTEGER id PK
         TEXT codigo UK
-        TEXT nombre
+        TEXT nombre UK
         TEXT descripcion
         INTEGER es_admin
         INTEGER puede_crear_comandas
         INTEGER puede_ver_costos
-        INTEGER orden_flujo
-        TEXT creado_en
     }
 
-    trabajadores {
-        TEXT id PK
+    empleados {
+        INTEGER id PK
+        INTEGER rol_id FK
         TEXT nombre
         TEXT usuario UK
-        TEXT email UK
         TEXT password_hash
-        TEXT rol_id FK
         INTEGER activo
-        TEXT creado_en
-        TEXT actualizado_en
+        TEXT created_at
     }
 
-    sesiones {
-        TEXT id PK
+    sesiones_empleados {
+        INTEGER id PK
+        INTEGER empleado_id FK
         TEXT token_hash UK
-        TEXT trabajador_id FK
-        TEXT expira_en
-        TEXT revocada_en
-        TEXT creado_en
+        TEXT login_at
+        TEXT logout_at
+        TEXT expires_at
     }
 
     clientes {
-        TEXT id PK
+        INTEGER id PK
         TEXT nombre
-        TEXT empresa
+        TEXT documento
         TEXT telefono
         TEXT email
-        TEXT notas_internas
-        TEXT creado_en
+        TEXT created_at
     }
 
     proyectos {
-        TEXT id PK
-        TEXT cliente_id FK
-        TEXT codigo UK
+        INTEGER id PK
+        INTEGER cliente_id FK
         TEXT nombre
         TEXT descripcion
-        TEXT estado
-        TEXT fecha_entrega_estimada
-        TEXT creado_por FK
-        TEXT creado_en
-    }
-
-    materiales {
-        TEXT id PK
-        TEXT codigo UK
-        TEXT nombre
-        TEXT categoria
-        TEXT unidad
-        REAL costo_unitario_usd
-        INTEGER activo
-        TEXT actualizado_en
+        TEXT created_at
     }
 
     comandas {
-        TEXT id PK
-        TEXT codigo UK
-        TEXT proyecto_id FK
-        TEXT cliente_id FK
-        TEXT titulo
-        TEXT tipo_trabajo
-        TEXT estado
-        TEXT prioridad
-        TEXT especificacion_3d_json
-        TEXT resumen_publico
+        INTEGER id PK
+        TEXT codigo_comanda UK
+        INTEGER proyecto_id FK
+        INTEGER cliente_id FK
+        TEXT estado_general
         TEXT notas_internas
-        REAL costo_directo_usd
+        TEXT especificacion_3d_json
         REAL margen_pct
         REAL precio_venta_usd
-        INTEGER progreso_pct
-        TEXT fecha_entrega_estimada
-        TEXT creado_por FK
-        TEXT creado_en
-        TEXT actualizado_en
+        TEXT created_at
+        TEXT updated_at
     }
 
     comanda_items {
-        TEXT id PK
-        TEXT comanda_id FK
+        INTEGER id PK
+        INTEGER comanda_id FK
+        TEXT producto
+        TEXT medida
+        INTEGER cantidad
+        TEXT especificaciones
+    }
+
+    comanda_etapas {
+        INTEGER id PK
+        INTEGER comanda_id FK
+        INTEGER rol_id FK
+        TEXT nombre_etapa
         INTEGER orden
-        TEXT titulo
-        TEXT descripcion
-        TEXT rol_id FK
-        TEXT trabajador_asignado_id FK
         TEXT estado
-        INTEGER visible_cliente
-        TEXT actualizado_por FK
-        TEXT completado_en
-        TEXT actualizado_en
+        TEXT iniciada_at
+        TEXT completada_at
+    }
+
+    comanda_checklist {
+        INTEGER id PK
+        INTEGER etapa_id FK
+        TEXT descripcion
+        INTEGER completado
+        INTEGER completado_por FK
+        TEXT completado_at
+    }
+
+    materiales {
+        INTEGER id PK
+        TEXT nombre UK
+        TEXT unidad
+        REAL costo_unitario_actual
+        INTEGER activo
     }
 
     comanda_materiales {
-        TEXT id PK
-        TEXT comanda_id FK
-        TEXT material_id FK
-        TEXT material_nombre_snapshot
-        TEXT unidad_snapshot
+        INTEGER id PK
+        INTEGER comanda_id FK
+        INTEGER material_id FK
         REAL cantidad
-        REAL costo_unitario_snapshot_usd
-        REAL subtotal_snapshot_usd
-        TEXT creado_en
+        REAL costo_unitario_snapshot
     }
 
     adjuntos {
-        TEXT id PK
-        TEXT proyecto_id FK
-        TEXT comanda_id FK
-        TEXT nombre
-        TEXT url
-        TEXT proveedor
+        INTEGER id PK
+        INTEGER comanda_id FK
+        TEXT nombre_archivo
+        TEXT url_externa
         TEXT tipo
-        INTEGER visible_cliente
-        TEXT subido_por FK
-        TEXT creado_en
-    }
-
-    auditoria_comandas {
-        TEXT id PK
-        TEXT comanda_id FK
-        TEXT item_id FK
-        TEXT actor_trabajador_id FK
-        TEXT actor_rol_codigo
-        TEXT accion
-        TEXT estado_anterior
-        TEXT estado_nuevo
-        TEXT detalle
-        TEXT creado_en
+        INTEGER subido_por FK
+        TEXT created_at
     }
 ```
+
+### Columnas adicionales mínimas justificadas
+Para soportar autenticación segura, RBAC, cotizador 3D y control de márgenes sin romper la estructura de 12 tablas del ERD:
+- **`roles`**: `codigo` (identificador estable para código/permisos), `es_admin`, `puede_crear_comandas`, `puede_ver_costos`.
+- **`sesiones_empleados`**: `token_hash` (nunca se almacena el token en plano) y `expires_at` (vencimiento obligatorio).
+- **`comandas`**: `especificacion_3d_json` (`SignSpec` serializado para letreros 3D), `margen_pct` y `precio_venta_usd` (cálculo comercial congelado al emitir la comanda).
 
 ---
 
 ## 2. Diccionario de Tablas, Constraints e Índices
 
-### 2.1 `roles`
-Catálogo de permisos y orden en el flujo operativo del taller (9 roles).
-- **PK**: `id` (`TEXT` UUID)
-- **UNIQUE**: `codigo`
-- **CHECK**:
-  - `codigo IN ('administrador','ayudante_auxiliar','fabricador','dtf','disenador','instalador','armador','plotter','atencion_cliente')`
-  - `es_admin IN (0, 1)`
-  - `puede_crear_comandas IN (0, 1)`
-  - `puede_ver_costos IN (0, 1)`
+| # | Tabla | Descripción | PK / UNIQUE | FKs y DELETE | CHECKs relevantes |
+|---|---|---|---|---|---|
+| 1 | `roles` | 10 roles (1 Admin + 9 operativos, incluyendo `Corte Láser`) | `id` PK, `codigo` UK, `nombre` UK | — | `es_admin`, `puede_crear_comandas`, `puede_ver_costos` en `(0,1)` |
+| 2 | `empleados` | Personal interno del taller | `id` PK, `usuario` UK | `rol_id -> roles(id)` | `activo IN (0,1)` |
+| 3 | `sesiones_empleados` | Sesiones activas (`logout_at IS NULL`) e historial | `id` PK, `token_hash` UK | `empleado_id -> empleados(id) ON DELETE CASCADE` | — |
+| 4 | `clientes` | Datos de contacto y documento del cliente | `id` PK | — | — |
+| 5 | `proyectos` | Agrupación de comandas por cliente | `id` PK | `cliente_id -> clientes(id)` | — |
+| 6 | `comandas` | Orden de trabajo principal y código público | `id` PK, `codigo_comanda` UK | `proyecto_id -> proyectos(id)`, `cliente_id -> clientes(id)` | `estado_general IN ('pendiente','en_proceso','completada','entregada')`, `margen_pct >= 0`, `precio_venta_usd >= 0` |
+| 7 | `comanda_items` | Productos/renglones solicitados en la comanda | `id` PK | `comanda_id -> comandas(id) ON DELETE CASCADE` | `cantidad > 0` |
+| 8 | `comanda_etapas` | Etapas secuenciales por rol dentro de la comanda | `id` PK | `comanda_id -> comandas(id) ON DELETE CASCADE`, `rol_id -> roles(id)` | `estado IN ('pendiente','en_proceso','completada')` |
+| 9 | `comanda_checklist` | Subtareas verificables de cada etapa | `id` PK | `etapa_id -> comanda_etapas(id) ON DELETE CASCADE`, `completado_por -> empleados(id)` | `completado IN (0,1)` |
+| 10 | `materiales` | Catálogo maestro de insumos y costo actual | `id` PK, `nombre` UK | — | `costo_unitario_actual >= 0`, `activo IN (0,1)` |
+| 11 | `comanda_materiales` | Consumo de insumos con costo congelado (snapshot) | `id` PK | `comanda_id -> comandas(id) ON DELETE CASCADE`, `material_id -> materiales(id)` | `cantidad > 0`, `costo_unitario_snapshot >= 0` |
+| 12 | `adjuntos` | Enlaces externos (Google Drive, etc.) por comanda | `id` PK | `comanda_id -> comandas(id) ON DELETE CASCADE`, `subido_por -> empleados(id)` | `tipo IN ('diseno','referencia','comprobante')` |
 
-### 2.2 `trabajadores`
-Cuentas del personal interno (1 administrador + plazas operativas).
-- **PK**: `id`
-- **UNIQUE**: `usuario`, `email`
-- **FK**: `rol_id -> roles(id)`
-- **CHECK**: `activo IN (0, 1)`
-- **Seguridad**: `password_hash` almacena `scrypt$<saltHex16B>$<hashHex64B>`. Nunca se guarda texto plano.
-- **Índice**: `idx_trabajadores_rol_id (rol_id)`
-
-### 2.3 `sesiones`
-Tokens de sesión activos/revocados (se persiste únicamente el hash del token).
-- **PK**: `id`
-- **UNIQUE**: `token_hash`
-- **FK**: `trabajador_id -> trabajadores(id) ON DELETE CASCADE`
-- **Índices**: `idx_sesiones_trabajador_id (trabajador_id)`, `idx_sesiones_token_hash (token_hash)`
-
-### 2.4 `clientes`
-Directorio comercial de clientes. `notas_internas` nunca se expone en consultas públicas.
-- **PK**: `id`
-
-### 2.5 `proyectos`
-Agrupación lógica de una o varias comandas para un cliente.
-- **PK**: `id`
-- **UNIQUE**: `codigo` (ej. `PRY-2026-0001`)
-- **FK**: `cliente_id -> clientes(id)`, `creado_por -> trabajadores(id)`
-- **CHECK**: `estado IN ('planificacion','en_produccion','instalacion','completado','cancelado')`
-- **Índices**: `idx_proyectos_cliente_id (cliente_id)`, `idx_proyectos_creado_por (creado_por)`
-
-### 2.6 `materiales`
-Catálogo maestro de insumos y costos unitarios base en USD.
-- **PK**: `id`
-- **UNIQUE**: `codigo`
-- **CHECK**: `costo_unitario_usd >= 0`, `activo IN (0, 1)`
-- **Índice**: `idx_materiales_categoria (categoria)`
-
-### 2.7 `comandas`
-Órdenes de trabajo / producción con seguimiento y opcional especificación 3D (`SignSpec` serializado).
-- **PK**: `id`
-- **UNIQUE**: `codigo` (ej. `CMD-2026-0001`)
-- **FK**: `proyecto_id -> proyectos(id)`, `cliente_id -> clientes(id)`, `creado_por -> trabajadores(id)`
-- **CHECK**:
-  - `tipo_trabajo IN ('fachada','corporeos','cajaluz','neon','banner','sticker','pendon','dtf','plotter','otro')`
-  - `estado IN ('pendiente','en_progreso','lista','entregada','cancelada')`
-  - `prioridad IN ('baja','normal','alta','urgente')`
-  - `costo_directo_usd >= 0`, `margen_pct >= 0`, `precio_venta_usd >= 0`
-  - `progreso_pct BETWEEN 0 AND 100`
-- **Índices**: `idx_comandas_codigo`, `idx_comandas_proyecto_id`, `idx_comandas_cliente_id`, `idx_comandas_creado_por`, `idx_comandas_estado`
-
-### 2.8 `comanda_items`
-Pasos de checklist por rol dentro de cada comanda.
-- **PK**: `id`
-- **FK**:
-  - `comanda_id -> comandas(id) ON DELETE CASCADE`
-  - `rol_id -> roles(id)`
-  - `trabajador_asignado_id -> trabajadores(id)`
-  - `actualizado_por -> trabajadores(id)`
-- **CHECK**: `estado IN ('pendiente','en_progreso','completado')`, `visible_cliente IN (0, 1)`
-- **Índices**: `idx_comanda_items_comanda_id`, `idx_comanda_items_rol_id`, `idx_comanda_items_trabajador_asignado_id`, `idx_comanda_items_actualizado_por`, `idx_comanda_items_estado`
-
-### 2.9 `comanda_materiales`
-Desglose de materiales consumidos/cotizados en una comanda con **snapshot histórico**.
-- **PK**: `id`
-- **FK**: `comanda_id -> comandas(id) ON DELETE CASCADE`, `material_id -> materiales(id)`
-- **CHECK**: `cantidad > 0`, `costo_unitario_snapshot_usd >= 0`, `subtotal_snapshot_usd >= 0`
-- **Índices**: `idx_comanda_materiales_comanda_id`, `idx_comanda_materiales_material_id`
-
-### 2.10 `adjuntos`
-Enlaces externos (Google Drive, Dropbox, etc.) asociados a proyecto, comanda o ambos.
-- **PK**: `id`
-- **FK**:
-  - `proyecto_id -> proyectos(id) ON DELETE CASCADE`
-  - `comanda_id -> comandas(id) ON DELETE CASCADE`
-  - `subido_por -> trabajadores(id)`
-- **CHECK**:
-  - `proveedor IN ('google_drive','dropbox','externo','otro')`
-  - `tipo IN ('arte','plano','foto_sitio','referencia','entrega','otro')`
-  - `visible_cliente IN (0, 1)`
-  - `proyecto_id IS NOT NULL OR comanda_id IS NOT NULL`
-- **Índices**: `idx_adjuntos_proyecto_id`, `idx_adjuntos_comanda_id`, `idx_adjuntos_subido_por`
-
-### 2.11 `auditoria_comandas`
-Bitácora inmutable de cambios de estado y acciones sobre comandas e ítems.
-- **PK**: `id`
-- **FK**:
-  - `comanda_id -> comandas(id) ON DELETE CASCADE`
-  - `item_id -> comanda_items(id) ON DELETE SET NULL`
-  - `actor_trabajador_id -> trabajadores(id)`
-- **Índices**: `idx_auditoria_comandas_comanda_creado (comanda_id, creado_en)`, `idx_auditoria_comandas_item_id`, `idx_auditoria_comandas_actor_trabajador_id`
+### Índices explícitos (19)
+- `empleados`: `idx_empleados_rol_id (rol_id)`, `idx_empleados_usuario (usuario)`
+- `sesiones_empleados`: `idx_sesiones_empleados_token_hash (token_hash)`, `idx_sesiones_empleados_empleado_id (empleado_id)`
+- `proyectos`: `idx_proyectos_cliente_id (cliente_id)`
+- `comandas`: `idx_comandas_codigo_comanda (codigo_comanda)`, `idx_comandas_proyecto_id (proyecto_id)`, `idx_comandas_cliente_id (cliente_id)`, `idx_comandas_estado_general (estado_general)`
+- `comanda_items`: `idx_comanda_items_comanda_id (comanda_id)`
+- `comanda_etapas`: `idx_comanda_etapas_comanda_orden (comanda_id, orden)`, `idx_comanda_etapas_rol_id (rol_id)`, `idx_comanda_etapas_estado (estado)`
+- `comanda_checklist`: `idx_comanda_checklist_etapa_id (etapa_id)`, `idx_comanda_checklist_completado_por (completado_por)`
+- `comanda_materiales`: `idx_comanda_materiales_comanda_id (comanda_id)`, `idx_comanda_materiales_material_id (material_id)`
+- `adjuntos`: `idx_adjuntos_comanda_id (comanda_id)`, `idx_adjuntos_subido_por (subido_por)`
 
 ---
 
-## 3. Política de Snapshot de Costos (`comanda_materiales`)
+## 3. Roles Oficiales (1 Admin + 9 Operativos)
 
-Los precios de insumos (`materiales.costo_unitario_usd`) cambian con el tiempo. Para preservar la integridad contable e histórica de las comandas ya emitidas:
+La 9.ª plaza operativa quedó resuelta oficialmente como **`Corte Láser`** (`corte_laser`).
 
-1. Al agregar o recalcular materiales de una comanda, se copian en `comanda_materiales`:
-   - `material_nombre_snapshot`
-   - `unidad_snapshot`
-   - `costo_unitario_snapshot_usd`
-   - `subtotal_snapshot_usd` (`round(cantidad * costo_unitario_snapshot_usd, 2)`)
-2. Las actualizaciones posteriores en `materiales` **no alteran** las comandas pasadas ni sus `costo_directo_usd` / `precio_venta_usd`.
-3. `comanda_materiales.material_id` mantiene la referencia al catálogo maestro para trazabilidad y reportes agregados de consumo.
+| # | Código | Nombre | `es_admin` | `puede_crear_comandas` | `puede_ver_costos` | Usuario seed |
+|---|---|---|---:|---:|---:|---|
+| 1 | `administrador` | Admin | 1 | 1 | 1 | `admin` |
+| 2 | `atencion_cliente` | Atención al cliente | 0 | 1 | 0 | `atencion` |
+| 3 | `disenador` | Diseñador | 0 | 0 | 0 | `disenador` |
+| 4 | `plotter` | Plotter | 0 | 0 | 0 | `plotter` |
+| 5 | `corte_laser` | Corte Láser | 0 | 0 | 0 | `corte_laser` |
+| 6 | `dtf` | DTF | 0 | 0 | 0 | `dtf` |
+| 7 | `fabricador` | Fabricador | 0 | 0 | 0 | `fabricador` |
+| 8 | `armador` | Armador | 0 | 0 | 0 | `armador` |
+| 9 | `ayudante_auxiliar` | Ayudante auxiliar | 0 | 0 | 0 | `auxiliar` |
+| 10 | `instalador` | Instalador | 0 | 0 | 0 | `instalador` |
+
+> Contraseñas iniciales de desarrollo (almacenadas como `scrypt$<salt16B>$<hash64B>`): `admin` → `Admin123!`, resto de empleados → `Taller123!`.
 
 ---
 
-## 4. Nota sobre la 9.ª Plaza Operativa (`auxiliar2`)
+## 4. Política de Snapshot de Costos (`comanda_materiales`)
 
-El seed actual crea **10 trabajadores**:
-- **1 administrador** (`admin`).
-- **8 roles operativos confirmados**: `atencion`, `disenador`, `plotter`, `dtf`, `fabricador`, `armador`, `auxiliar`, `instalador`.
-- **1 plaza operativa tentativa adicional**: `auxiliar2` (`rol = ayudante_auxiliar`, nombre `"Auxiliar 2 (Plaza por confirmar)"`).
+Los precios del catálogo (`materiales.costo_unitario_actual`) fluctúan con el tiempo. Para garantizar trazabilidad financiera exacta de comandas históricas:
 
-> Esta 9.ª plaza operativa se mantiene marcada explícitamente como **tentativa** hasta confirmar con la gerencia de Agencia Pugblicidad si corresponde a un segundo `ayudante_auxiliar` o a otra especialidad (por ejemplo, segundo instalador o armador). Si cambia, basta con actualizar `trabajadores.rol_id` y `nombre` sin modificar el esquema.
+1. Al asociar un material a una comanda, se copia su costo vigente en `comanda_materiales.costo_unitario_snapshot`.
+2. El subtotal histórico de cada línea se calcula como `cantidad * costo_unitario_snapshot`.
+3. Cambiar `materiales.costo_unitario_actual` **nunca modifica** el costo ni el `precio_venta_usd` de comandas emitidas anteriormente.
 
 ---
 
 ## 5. Ejecución y Semilla Idempotente
 
 ```powershell
-pnpm.cmd exec tsx server/src/db/seed.ts
+pnpm.cmd run db:seed
 ```
 
-- Por defecto crea/actualiza `server/data/pugblicidad.sqlite` (ignorado en `.gitignore`).
-- Acepta la variable de entorno `DATABASE_PATH` para apuntar a otro archivo (o `:memory:`).
-- Es 100% idempotente: en la primera corrida devuelve `"seeded": true`; en ejecuciones posteriores devuelve `"seeded": false` sin duplicar filas ni sobrescribir datos.
+- Crea/actualiza `server/data/pugblicidad.sqlite` (ignorado por Git en `.gitignore`).
+- Acepta la variable de entorno `DATABASE_PATH` (archivo personalizado o `:memory:`).
+- Es 100% idempotente: primera corrida → `"seeded": true`; ejecuciones siguientes → `"seeded": false` sin duplicar registros.
+
+Datos demo incluidos:
+- **10 roles**, **10 empleados**, **14 materiales**, **2 clientes**, **2 proyectos**.
+- **`CMD-2026-0001`** (`Yeidibeth Esperanza` — *Cuadros Decorativos en MDF*): 2 ítems, 4 etapas (`Diseño` completada, `Plotter` en proceso, `Corte láser` pendiente, `Armado` pendiente), 8 checks, 2 materiales (`MDF`×2 + `Vinilo`×1.5 = `$62.00` costo, `$89.90` venta con 45% margen), 3 adjuntos.
+- **`CMD-2026-0002`** (`Café Central C.A.` — *Fachada ACM + Corpóreos 3D*): `especificacion_3d_json` válido (`SignSpec`), 1 ítem, 4 etapas (`Diseño` completada, `Fabricación` en proceso, `Armado` pendiente, `Instalación` pendiente), 8 checks, 6 materiales (`$864.70` costo, `$1,253.82` venta con 45% margen), 3 adjuntos.
 
 ---
 
 ## 6. Guía de Migración a PostgreSQL / Supabase
 
-El esquema fue redactado para que el traspaso a PostgreSQL/Supabase requiera únicamente ajustes de tipos y políticas de seguridad:
-
 ### 6.1 Mapeo de Tipos
 
 | SQLite (actual) | PostgreSQL / Supabase | Notas |
 |---|---|---|
-| `TEXT PRIMARY KEY` (UUID v4) | `UUID PRIMARY KEY DEFAULT gen_random_uuid()` | Los IDs existentes son UUID válidos y se preservan intactos. |
-| `TEXT` (ISO-8601 UTC) | `TIMESTAMPTZ NOT NULL DEFAULT now()` | Todas las fechas ya usan formato UTC con sufijo `Z`. |
-| `INTEGER CHECK (x IN (0, 1))` | `BOOLEAN NOT NULL DEFAULT false` | Convertir `0 -> false`, `1 -> true`. |
-| `REAL CHECK (x >= 0)` | `NUMERIC(12,2) CHECK (x >= 0)` | Evita errores de redondeo de punto flotante en USD. |
-| `TEXT` (`especificacion_3d_json`) | `JSONB` | Permite índices GIN y consultas directas sobre `SignSpec`. |
-| `CHECK (col IN (...))` | `CHECK (...)` o `ENUM` | Se recomienda mantener `CHECK` para facilitar evolución sin locks. |
+| `INTEGER PRIMARY KEY AUTOINCREMENT` | `INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY` (o `SERIAL PRIMARY KEY`) | Secuencias automáticas nativas compatibles 1:1. |
+| `TEXT` (ISO-8601 UTC) | `TIMESTAMPTZ NOT NULL DEFAULT now()` | Todas las fechas se persisten en UTC con sufijo `Z`. |
+| `INTEGER CHECK (x IN (0, 1))` | `BOOLEAN NOT NULL DEFAULT false` | Mapear `0 → false`, `1 → true`. |
+| `REAL CHECK (x >= 0)` | `NUMERIC(12,2) CHECK (x >= 0)` | Precisión exacta para montos USD y costos unitarios. |
+| `TEXT` (`especificacion_3d_json`) | `JSONB` | Permite indexación GIN y validación estructural. |
 
-### 6.2 Políticas RLS (Row Level Security) Recomendadas en Supabase
+### 6.2 Políticas RLS (Row Level Security) Recomendadas
 
-Activar `ALTER TABLE ... ENABLE ROW LEVEL SECURITY;` en todas las tablas y vincular `trabajadores` con `auth.users(id)` (o claims JWT personalizados `rol_codigo`, `es_admin`):
+Habilitar `ALTER TABLE ... ENABLE ROW LEVEL SECURITY;` en las 12 tablas:
 
-- **`roles` y `materiales`**:
-  - `SELECT`: `roles` para todo usuario autenticado; `materiales` solo si `es_admin = true` o `puede_ver_costos = true`.
-  - `INSERT / UPDATE / DELETE`: solo `es_admin = true`.
-- **`trabajadores` y `sesiones`**:
-  - Con Supabase Auth, `sesiones` queda reemplazada por el manejo nativo de JWT/refresh tokens.
-  - `trabajadores`: cada usuario lee su propio perfil; solo `es_admin = true` administra la tabla.
-- **`clientes`, `proyectos`, `comandas`**:
-  - `SELECT`: personal autenticado (ocultando `costo_directo_usd`, `margen_pct`, `precio_venta_usd` y `notas_internas` mediante vista o RPC si `puede_ver_costos = false`).
-  - `INSERT / UPDATE`: `es_admin = true` o `puede_crear_comandas = true` (`atencion_cliente`).
-- **`comanda_items`**:
-  - `SELECT`: todo trabajador autenticado.
-  - `UPDATE`: `es_admin = true` o el trabajador cuyo `rol_id` coincide con `comanda_items.rol_id` (o está asignado en `trabajador_asignado_id`).
-- **`comanda_materiales`**:
-  - Acceso completo solo para `es_admin = true` o `puede_ver_costos = true`.
-- **`adjuntos`**:
-  - `SELECT`: todo trabajador autenticado.
-  - `INSERT / DELETE`: `es_admin = true`, `atencion_cliente`, o el propio `subido_por`.
-- **`auditoria_comandas`**:
-  - Solo lectura (`SELECT`) para `es_admin = true` o `atencion_cliente`.
-  - `INSERT` exclusivo vía trigger `SECURITY DEFINER` o backend con `service_role`. Prohibir `UPDATE / DELETE`.
+- **`roles` y `materiales`**: `roles` lectura para empleados autenticados; `materiales` solo para `es_admin = true` o `puede_ver_costos = true`. Escritura exclusiva de `es_admin = true`.
+- **`empleados` y `sesiones_empleados`**: en Supabase Auth se puede delegar el manejo de tokens a `auth.sessions`; `empleados` permite `SELECT` propio o total para `es_admin = true`, escritura solo `es_admin = true`.
+- **`clientes`, `proyectos`, `comandas`, `comanda_items`**: lectura para personal autenticado (ocultando `margen_pct`, `precio_venta_usd` y `notas_internas` mediante vista/RPC cuando `puede_ver_costos = false`). Creación/edición para `es_admin = true` o `puede_crear_comandas = true`.
+- **`comanda_etapas` y `comanda_checklist`**: lectura para todo empleado autenticado; `UPDATE` solo para `es_admin = true` o el rol asignado en `comanda_etapas.rol_id`.
+- **`comanda_materiales`**: acceso restringido a `es_admin = true` o `puede_ver_costos = true`.
+- **`adjuntos`**: lectura para empleados autenticados; `INSERT`/`DELETE` para `es_admin = true`, `atencion_cliente` o el `subido_por`.
 
-### 6.3 Acceso Público de Seguimiento por Código (sin exponer costos ni notas)
+### 6.3 Consulta Pública por Código de Comanda
 
-En lugar de abrir `SELECT` directo para el rol `anon`, exponer una **función RPC `SECURITY DEFINER`** (ej. `obtener_seguimiento_comanda(p_codigo TEXT)`) que:
-1. Busque exactamente por `comandas.codigo = p_codigo`.
-2. Retorne únicamente campos públicos: `codigo`, `titulo`, `tipo_trabajo`, `estado`, `resumen_publico`, `progreso_pct`, `fecha_entrega_estimada`, `especificacion_3d_json`, pasos de `comanda_items` con `visible_cliente = true` (solo `orden`, `titulo`, `estado`, `completado_en`) y `adjuntos` con `visible_cliente = true` (solo `nombre`, `url`, `tipo`).
-3. Nunca devuelva `notas_internas`, `costo_directo_usd`, `margen_pct`, `precio_venta_usd`, `comanda_materiales`, `auditoria_comandas` ni datos sensibles del cliente.
+No abrir `SELECT` directo al rol `anon`. Exponer una función RPC `SECURITY DEFINER` (p. ej. `obtener_seguimiento_comanda(p_codigo TEXT)`) que filtre estrictamente por `codigo_comanda` y retorne únicamente:
+- `codigo_comanda`, `estado_general`, `updated_at`, `especificacion_3d_json` (si aplica)
+- `comanda_items` (`producto`, `medida`, `cantidad`)
+- `comanda_etapas` (`nombre_etapa`, `orden`, `estado`, `completada_at`) y progreso calculado a partir de `comanda_checklist`
+- Nunca exponer `notas_internas`, `margen_pct`, `precio_venta_usd`, `comanda_materiales`, `adjuntos` de tipo `comprobante`, ni `documento`/`telefono`/`email` completos del cliente.
