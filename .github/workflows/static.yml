@@ -17,6 +17,7 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    environment: github-pages
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -41,7 +42,13 @@ jobs:
       - name: Build production bundle
         env:
           VITE_API_URL: ${{ vars.VITE_API_URL || secrets.VITE_API_URL }}
-        run: pnpm run build
+        run: |
+          if [ -n "$VITE_API_URL" ]; then
+            echo "VITE_API_URL detectada en build"
+          else
+            echo "::warning::VITE_API_URL esta vacia en este build"
+          fi
+          pnpm run build
 
       - name: Setup Pages
         uses: actions/configure-pages@v5

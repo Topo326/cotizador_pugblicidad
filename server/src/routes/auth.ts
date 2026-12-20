@@ -28,14 +28,15 @@ function verifyStaffCode(input: string): boolean {
 }
 
 function buildStaffGateCookieHeader(maxAgeSeconds = STAFF_GATE_TTL_SECONDS): string {
+  const isProd = process.env.NODE_ENV === 'production';
   const parts = [
     `${STAFF_GATE_COOKIE_NAME}=${maxAgeSeconds > 0 ? '1' : ''}`,
     'HttpOnly',
-    'SameSite=Strict',
+    isProd ? 'SameSite=None' : 'SameSite=Strict',
     'Path=/',
     `Max-Age=${Math.max(0, Math.trunc(maxAgeSeconds))}`,
   ];
-  if (process.env.NODE_ENV === 'production') {
+  if (isProd) {
     parts.push('Secure');
   }
   return parts.join('; ');

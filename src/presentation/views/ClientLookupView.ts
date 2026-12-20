@@ -43,16 +43,12 @@ export class ClientLookupView {
 
   render(state: OperationsState): void {
     let statusBanner = '';
-    if (!state.serviceAvailable) {
-      statusBanner = `<div class="status-banner is-warn">
-        El servicio de consulta no está conectado en este momento. Si necesitas revisar el avance de tu pedido, escríbenos por WhatsApp desde la portada.
-      </div>`;
-    } else if (state.isDemoMode) {
+    if (state.isDemoMode) {
       statusBanner = `<div class="status-banner is-warn">
         <b>Entorno de prueba activo:</b> puedes consultar los códigos de ejemplo
-        <button type="button" class="link-accent" data-action="quick-lookup" data-arg="CMD-2026-0001">CMD-2026-0001</button>
+        <button type="button" class="link-accent" data-action="quick-lookup" data-arg="PUG-9X4K2M">PUG-9X4K2M</button>
         y
-        <button type="button" class="link-accent" data-action="quick-lookup" data-arg="CMD-2026-0002">CMD-2026-0002</button>.
+        <button type="button" class="link-accent" data-action="quick-lookup" data-arg="PUG-5D8V3K">PUG-5D8V3K</button>.
       </div>`;
     }
 
@@ -264,7 +260,7 @@ export class ClientLookupView {
               autocomplete="off"
               aria-label="Código de pedido"
             />
-            <button type="submit" class="btn btn-primary btn-lg" ${state.publicLoading || !state.serviceAvailable ? 'disabled' : ''}>
+            <button type="submit" class="btn btn-primary btn-lg" ${state.publicLoading ? 'disabled' : ''}>
               ${state.publicLoading ? 'Buscando…' : 'Consultar'}
             </button>
           </form>

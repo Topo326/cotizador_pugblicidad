@@ -23,14 +23,15 @@ export function hashSessionToken(token: string): string {
 }
 
 export function buildSessionCookieHeader(token: string, maxAgeSeconds = SESSION_TTL_SECONDS): string {
+  const isProd = process.env.NODE_ENV === 'production';
   const parts = [
     `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}`,
     'HttpOnly',
-    'SameSite=Strict',
+    isProd ? 'SameSite=None' : 'SameSite=Strict',
     'Path=/',
     `Max-Age=${Math.max(0, Math.trunc(maxAgeSeconds))}`,
   ];
-  if (process.env.NODE_ENV === 'production') {
+  if (isProd) {
     parts.push('Secure');
   }
   return parts.join('; ');

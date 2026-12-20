@@ -56,7 +56,10 @@ function resolveAllowedOrigins(override?: string[]): Set<string> {
 }
 
 export function buildApp(db: SqlDatabase, options?: BuildAppOptions): FastifyInstance {
-  const app = Fastify({ logger: false });
+  const app = Fastify({
+    logger: false,
+    trustProxy: process.env.NODE_ENV === 'production',
+  });
   const rateLimiters = options?.rateLimiter ?? createAppRateLimiters();
   const allowedOrigins = resolveAllowedOrigins(options?.allowedOrigins);
 

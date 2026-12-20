@@ -50,11 +50,7 @@ export class LoginView {
 
   render(state: OperationsState): void {
     let statusBanner = '';
-    if (!state.serviceAvailable) {
-      statusBanner = `<div class="status-banner is-warn">
-        El acceso del equipo no está conectado en este entorno. Inicia el servidor del taller para ingresar.
-      </div>`;
-    } else if (state.isDemoMode) {
+    if (state.isDemoMode) {
       statusBanner = `<div class="status-banner is-warn">
         Entorno de demostración habilitado explícitamente.
       </div>`;
@@ -96,7 +92,7 @@ export class LoginView {
                   required
                 />
               </div>
-              <button type="submit" class="btn btn-primary btn-lg full" ${state.staffGateLoading || !state.serviceAvailable ? 'disabled' : ''}>
+              <button type="submit" class="btn btn-primary btn-lg full" ${state.staffGateLoading ? 'disabled' : ''}>
                 ${state.staffGateLoading ? 'Verificando…' : 'Continuar'}
               </button>
             </form>
@@ -192,7 +188,7 @@ export class LoginView {
                 required
               />
             </div>
-            <button type="submit" class="btn btn-primary btn-lg full" ${state.authLoading || !state.serviceAvailable ? 'disabled' : ''}>
+            <button type="submit" class="btn btn-primary btn-lg full" ${state.authLoading ? 'disabled' : ''}>
               ${state.authLoading ? 'Validando…' : 'Entrar'}
             </button>
           </form>
