@@ -378,4 +378,34 @@ describe('AppSec Security Suite — Agencia Pugblicidad', () => {
     expect(blocked.statusCode).toBe(429);
     expect(blocked.headers['retry-after']).toBeTruthy();
   });
+
+  it('8. CORS rechaza wildcard "*" y nunca refleja origen con credentials', async () => {
+    const wildcardApp = buildApp(db, { allowedOrigins: ['*'] });
+    await wildcardApp.ready();
+    try {
+      const preflight = await wildcardApp.inject({
+        method: 'OPTIONS',
+        url: '/api/health',
+        headers: {
+          origin: 'https://any-attacker.example.net',
+          'access-control-request-method': 'GET',
+        },
+      });
+      expect(preflight.statusCode).toBe(403);
+      expect(preflight.headers['access-control-allow-origin']).toBeUndefined();
+      expect(preflight.headers['access-control-allow-credentials']).toBeUndefined();
+
+      const actual = await wildcardApp.inject({
+        method: 'GET',
+        url: '/api/health',
+        headers: { origin: 'https://any-attacker.example.net' },
+      });
+      expect(actual.headers['access-control-allow-origin']).not.toBe('*');
+      expect(actual.headers['access-control-allow-origin']).toBeUndefined();
+      expect(actual.headers['access-control-allow-credentials']).toBeUndefined();
+    } finally {
+      resetRateLimits(wildcardApp);
+      await wildcardApp.close();
+    }
+  });
 });

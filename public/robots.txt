@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://topo326.github.io/cotizador_pugblicidad/sitemap.xml

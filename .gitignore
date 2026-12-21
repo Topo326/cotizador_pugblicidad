@@ -12,4 +12,7 @@ server/data/
 *.db-wal
 *.db-shm
 *.webp
+!public/images/
+!public/images/**/*.webp
+!src/presentation/assets/*.webp
 *.pdf

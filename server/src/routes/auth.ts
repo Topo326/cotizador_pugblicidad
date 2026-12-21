@@ -8,6 +8,7 @@ import {
   extractSessionToken,
   generateSessionToken,
   hashSessionToken,
+  resolveCookieSameSite,
   SESSION_TTL_SECONDS,
   type AuthGuards,
 } from '../middleware/auth.js';
@@ -29,14 +30,15 @@ function verifyStaffCode(input: string): boolean {
 
 function buildStaffGateCookieHeader(maxAgeSeconds = STAFF_GATE_TTL_SECONDS): string {
   const isProd = process.env.NODE_ENV === 'production';
+  const sameSite = resolveCookieSameSite();
   const parts = [
     `${STAFF_GATE_COOKIE_NAME}=${maxAgeSeconds > 0 ? '1' : ''}`,
     'HttpOnly',
-    isProd ? 'SameSite=None' : 'SameSite=Strict',
+    `SameSite=${sameSite}`,
     'Path=/',
     `Max-Age=${Math.max(0, Math.trunc(maxAgeSeconds))}`,
   ];
-  if (isProd) {
+  if (sameSite === 'None' || isProd) {
     parts.push('Secure');
   }
   return parts.join('; ');

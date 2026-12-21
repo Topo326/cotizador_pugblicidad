@@ -22,16 +22,27 @@ export function hashSessionToken(token: string): string {
   return createHash('sha256').update(token, 'utf8').digest('hex');
 }
 
+export type CookieSameSite = 'Strict' | 'Lax' | 'None';
+
+export function resolveCookieSameSite(): CookieSameSite {
+  const raw = process.env.COOKIE_SAME_SITE?.trim().toLowerCase();
+  if (raw === 'strict') return 'Strict';
+  if (raw === 'lax') return 'Lax';
+  if (raw === 'none') return 'None';
+  return process.env.NODE_ENV === 'production' ? 'None' : 'Strict';
+}
+
 export function buildSessionCookieHeader(token: string, maxAgeSeconds = SESSION_TTL_SECONDS): string {
   const isProd = process.env.NODE_ENV === 'production';
+  const sameSite = resolveCookieSameSite();
   const parts = [
     `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}`,
     'HttpOnly',
-    isProd ? 'SameSite=None' : 'SameSite=Strict',
+    `SameSite=${sameSite}`,
     'Path=/',
     `Max-Age=${Math.max(0, Math.trunc(maxAgeSeconds))}`,
   ];
-  if (isProd) {
+  if (sameSite === 'None' || isProd) {
     parts.push('Secure');
   }
   return parts.join('; ');

@@ -42,6 +42,7 @@ jobs:
       - name: Build production bundle
         env:
           VITE_API_URL: ${{ vars.VITE_API_URL || secrets.VITE_API_URL }}
+          VITE_SITE_URL: ${{ vars.VITE_SITE_URL }}
         run: |
           if [ -n "$VITE_API_URL" ]; then
             echo "VITE_API_URL detectada en build"

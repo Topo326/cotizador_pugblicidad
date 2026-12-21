@@ -73,6 +73,25 @@ export interface PendingSignSpecPayload {
 }
 
 const STAFF_GATE_SESSION_KEY = 'pugblicidad.staff_gate';
+const SESSION_HINT_KEY = 'pugblicidad.session_hint';
+
+function readSessionHint(): boolean {
+  try {
+    return typeof localStorage !== 'undefined' && localStorage.getItem(SESSION_HINT_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function writeSessionHint(active: boolean): void {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    if (active) localStorage.setItem(SESSION_HINT_KEY, '1');
+    else localStorage.removeItem(SESSION_HINT_KEY);
+  } catch {
+    // Ignore storage errors
+  }
+}
 
 function readStaffGateSession(): boolean {
   try {
@@ -275,6 +294,7 @@ export class OperationsStore {
 
   private handleUnauthorized(err: unknown): boolean {
     if (err instanceof ApiError && err.status === 401 && this.state.user) {
+      writeSessionHint(false);
       this.commit({
         user: null,
         page: 'login',
@@ -383,9 +403,13 @@ export class OperationsStore {
   }
 
   async restoreSession(): Promise<void> {
+    if (!readSessionHint()) {
+      return;
+    }
     try {
       const user = await this.uc.restoreSession.execute();
       if (!user) {
+        writeSessionHint(false);
         this.commit({ user: null, page: 'landing' });
         return;
       }
@@ -398,6 +422,7 @@ export class OperationsStore {
       });
       await this.refreshOperationsData();
     } catch {
+      writeSessionHint(false);
       this.commit({ user: null, page: 'landing' });
     }
   }
@@ -427,6 +452,7 @@ export class OperationsStore {
 
   lockStaffGate(): void {
     writeStaffGateSession(false);
+    writeSessionHint(false);
     this.commit({
       staffGateUnlocked: false,
       staffGateError: null,
@@ -442,6 +468,7 @@ export class OperationsStore {
     this.commit({ authLoading: true, authError: null });
     try {
       const result = await this.uc.loginUser.execute(usuario, password);
+      writeSessionHint(true);
       this.commit({
         user: result.user,
         authLoading: false,
@@ -468,6 +495,7 @@ export class OperationsStore {
       // Token cleared in use-case finally
     }
     writeStaffGateSession(false);
+    writeSessionHint(false);
     this.commit({
       user: null,
       page: 'landing',

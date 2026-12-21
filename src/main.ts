@@ -541,9 +541,18 @@ async function bootstrap(): Promise<void> {
         break;
       case 'contact-whatsapp': {
         const s = opsStore.getState();
-        landingView.openWhatsApp(s.backendMode, s.serviceAvailable);
+        landingView.openWhatsApp(s.backendMode, s.serviceAvailable, target.dataset.service);
         break;
       }
+      case 'open-service-modal':
+        landingView.openServiceModal(target.dataset.slug ?? '');
+        break;
+      case 'close-service-modal':
+        if (target.classList.contains('service-modal-backdrop') && event.target !== target) {
+          break;
+        }
+        landingView.closeServiceModal();
+        break;
       case 'carousel-prev':
         landingView.prevSlide();
         break;
@@ -558,6 +567,7 @@ async function bootstrap(): Promise<void> {
         break;
       case 'nav-page':
       case 'tab':
+        landingView.closeServiceModal();
         if (arg === 'cotizador') {
           restoreDraftSnapshot();
         }
@@ -1001,6 +1011,14 @@ async function bootstrap(): Promise<void> {
       }
     }
   });
+
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') {
+      landingView.closeServiceModal();
+    }
+  });
+
+  window.addEventListener('pagehide', () => landingView.stopAutoplay());
 
   // Render inicial inmediato en Landing (o restaura sesión activa si existe)
   renderAll();
