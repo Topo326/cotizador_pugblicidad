@@ -71,16 +71,17 @@ import {
 } from './presentation/state/OperationsStore';
 import { ClientLookupView } from './presentation/views/ClientLookupView';
 import { ClientView } from './presentation/views/ClientView';
+import { ConfirmModalView } from './presentation/views/ConfirmModalView';
 import { CostsView } from './presentation/views/CostsView';
 import { CotizadorView } from './presentation/views/CotizadorView';
 import { LandingView } from './presentation/views/LandingView';
 import { LoginView } from './presentation/views/LoginView';
+import { NavbarController } from './presentation/views/NavbarController';
 import { OperationsPanelView } from './presentation/views/OperationsPanelView';
 import { PrintView } from './presentation/views/PrintView';
 import { TallerView } from './presentation/views/TallerView';
 import { ToastView } from './presentation/views/ToastView';
 import { ViewportController } from './presentation/views/ViewportController';
-import { escapeHtml } from './shared/format';
 
 type ThemeMode = 'light' | 'dark';
 const THEME_STORAGE_KEY = 'pugblicidad.theme';
@@ -334,6 +335,13 @@ async function bootstrap(): Promise<void> {
 
   const brandName = document.getElementById('brand-name')!;
   const mainNav = document.getElementById('main-nav')!;
+  const confirmModal = new ConfirmModalView();
+  const navbar = new NavbarController({
+    header: document.getElementById('site-header')!,
+    desktopNav: mainNav,
+    menuToggle: document.getElementById('nav-menu-toggle')!,
+    mobileDrawer: document.getElementById('mobile-nav-drawer')!,
+  });
   const btnSendToComanda = document.getElementById('btn-send-to-comanda')!;
   const clientSection = document.getElementById('tab-cliente')!;
   const clientReadonlyBanner = document.getElementById('client-readonly-banner')!;
@@ -358,7 +366,6 @@ async function bootstrap(): Promise<void> {
     clientName: string;
     showClientPrice: boolean;
   } | null = null;
-  let lastNavSignature = '';
   let hydratedTallerKey = '';
   let shouldResetTallerCamera = false;
 
@@ -383,45 +390,12 @@ async function bootstrap(): Promise<void> {
     }
   };
 
-  const renderDynamicNav = (opsState: ReturnType<OperationsStore['getState']>): void => {
-    const { user, page } = opsState;
-    const sig = `${user ? `${user.id}:${user.esAdmin ? 'admin' : user.rolNombre}` : 'public'}|${page}`;
-    if (sig === lastNavSignature) return;
-    lastNavSignature = sig;
-
-    if (!user) {
-      mainNav.innerHTML = `
-        <button type="button" id="tab-btn-consulta" data-action="nav-page" data-arg="consulta" class="tab-btn ${page === 'consulta' ? 'is-active' : ''}">Clientes</button>
-        <button type="button" id="tab-btn-login" data-action="nav-page" data-arg="login" class="tab-btn ${page === 'login' ? 'is-active' : ''}">Trabajadores</button>
-      `;
-      return;
-    }
-
-    if (!user.esAdmin) {
-      mainNav.innerHTML = `
-        <button type="button" id="tab-btn-operaciones" data-action="nav-page" data-arg="operaciones" class="tab-btn ${page === 'operaciones' ? 'is-active' : ''}">Mi Bandeja (${escapeHtml(user.rolNombre)})</button>
-        <button type="button" id="tab-btn-taller" data-action="nav-page" data-arg="taller" class="tab-btn ${page === 'taller' ? 'is-active' : ''}">Modo Taller 3D</button>
-        <button type="button" id="tab-btn-logout" data-action="logout" class="tab-btn is-logout">Salir</button>
-      `;
-      return;
-    }
-
-    mainNav.innerHTML = `
-      <button type="button" id="tab-btn-operaciones" data-action="nav-page" data-arg="operaciones" class="tab-btn ${page === 'operaciones' ? 'is-active' : ''}">Tablero</button>
-      <button type="button" id="tab-btn-cotizador" data-action="nav-page" data-arg="cotizador" class="tab-btn ${page === 'cotizador' ? 'is-active' : ''}">Cotizador 3D</button>
-      <button type="button" id="tab-btn-cliente" data-action="nav-page" data-arg="cliente" class="tab-btn ${page === 'cliente' ? 'is-active' : ''}">Vista Cliente</button>
-      <button type="button" id="tab-btn-taller" data-action="nav-page" data-arg="taller" class="tab-btn ${page === 'taller' ? 'is-active' : ''}">Taller</button>
-      <button type="button" id="tab-btn-costos" data-action="nav-page" data-arg="costos" class="tab-btn ${page === 'costos' ? 'is-active' : ''}">Costos</button>
-      <button type="button" id="tab-btn-logout" data-action="logout" class="tab-btn is-logout">Salir</button>
-    `;
-  };
-
   const renderAll = (): void => {
     let appState = store.getState();
     const opsState = opsStore.getState();
 
     brandName.textContent = 'Pugblicidad';
-    renderDynamicNav(opsState);
+    navbar.render(opsState);
 
     for (const id of allPages) {
       document.getElementById(`tab-${id}`)?.classList.toggle('hidden', opsState.page !== id);
@@ -539,6 +513,9 @@ async function bootstrap(): Promise<void> {
         storage.setItem(THEME_STORAGE_KEY, currentTheme);
         applyTheme(currentTheme, themeToggleBtn);
         break;
+      case 'toggle-nav-menu':
+        navbar.toggle();
+        break;
       case 'contact-whatsapp': {
         const s = opsStore.getState();
         landingView.openWhatsApp(s.backendMode, s.serviceAvailable, target.dataset.service);
@@ -567,6 +544,7 @@ async function bootstrap(): Promise<void> {
         break;
       case 'nav-page':
       case 'tab':
+        navbar.close();
         landingView.closeServiceModal();
         if (arg === 'cotizador') {
           restoreDraftSnapshot();
@@ -574,6 +552,7 @@ async function bootstrap(): Promise<void> {
         opsStore.setPage(arg as PageId);
         break;
       case 'logout':
+        navbar.close();
         restoreDraftSnapshot();
         void opsStore.logout();
         break;
@@ -666,12 +645,19 @@ async function bootstrap(): Promise<void> {
         const etapaNombre = target.dataset.etapaNombre ?? 'esta etapa';
         const rolNombre = target.dataset.rolNombre ?? 'el rol';
         if (!Number.isFinite(comandaId) || !Number.isFinite(etapaId)) break;
-        const motivo = window.prompt(
-          `¿Motivo para devolver "${etapaNombre}" a ${rolNombre}? (opcional)`,
-          '',
-        );
-        if (motivo === null) break;
-        void opsStore.reopenEtapa(comandaId, etapaId, motivo.trim() || undefined);
+        void confirmModal.confirmAction({
+          title: 'Devolver etapa al rol',
+          message: `Etapa "${etapaNombre}" · Rol destino: ${rolNombre}`,
+          inputLabel: 'Motivo (opcional)',
+          inputPlaceholder: 'Indica qué debe ajustarse o déjalo vacío…',
+          confirmText: 'Aceptar',
+          cancelText: 'Cancelar',
+          tone: 'accent',
+          opener: target,
+          onConfirm: async (motivo) => {
+            await opsStore.reopenEtapa(comandaId, etapaId, motivo.trim() || undefined);
+          },
+        });
         break;
       }
       case 'attach-3d-from-quote': {
@@ -1014,7 +1000,9 @@ async function bootstrap(): Promise<void> {
 
   document.addEventListener('keydown', (event) => {
     if (event.key === 'Escape') {
+      if (confirmModal.isOpen()) return;
       landingView.closeServiceModal();
+      navbar.close();
     }
   });
 

@@ -91,7 +91,7 @@
   <body>
     <div id="app-shell">
       <!-- ============ ENCABEZADO ============ -->
-      <header class="topbar">
+      <header id="site-header" class="topbar">
         <button type="button" class="brand brand-home-btn" data-action="nav-page" data-arg="landing" aria-label="Pugblicidad - Inicio">
           <div class="brand-logo">
             <img id="brand-logo-img" alt="Pugblicidad" />
@@ -101,7 +101,17 @@
         <div class="topbar-right">
           <nav class="tabs" id="main-nav" aria-label="Navegación principal"></nav>
           <button type="button" id="theme-toggle-btn" class="theme-toggle" data-action="toggle-theme" aria-label="Cambiar tema" title="Cambiar tema"></button>
+          <button
+            type="button"
+            id="nav-menu-toggle"
+            class="nav-hamburger"
+            data-action="toggle-nav-menu"
+            aria-expanded="false"
+            aria-controls="mobile-nav-drawer"
+            aria-label="Abrir menú de navegación"
+          ></button>
         </div>
+        <nav id="mobile-nav-drawer" class="mobile-nav-drawer" aria-label="Menú de navegación" aria-hidden="true"></nav>
       </header>
 
       <main class="content">
