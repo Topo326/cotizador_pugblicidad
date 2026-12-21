@@ -39,8 +39,8 @@ import type {
 } from '../../domain/model/operations';
 import { ApiError } from '../http/ApiClient';
 
-const DEMO_STORAGE_KEY = 'pugblicidad_demo_ops_db_v4';
-const DEMO_TOKEN_KEY = 'pugblicidad_demo_ops_token_v4';
+const DEMO_STORAGE_KEY = 'pugblicidad_demo_ops_db_v5';
+const DEMO_TOKEN_KEY = 'pugblicidad_demo_ops_token_v5';
 const DEMO_STAFF_CODE = 'PUG-TALLER-2026';
 const SEED_NOW = '2026-12-20T15:00:00.000Z';
 

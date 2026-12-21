@@ -31,6 +31,7 @@ export class ViewportController {
   private readonly legend: HTMLElement;
   private mountedTab: TabId | null = null;
   private lastJobType: JobType | null = null;
+  private lastHasModel = true;
   private readonly emptyOverlay: HTMLElement;
 
   constructor(private readonly renderer: ThreeSignRenderer) {
@@ -56,11 +57,19 @@ export class ViewportController {
   ): void {
     this.mountForTab(state.tab);
 
+    const wasHidden = !this.lastHasModel;
+    this.lastHasModel = view.hasModel;
     this.emptyOverlay.classList.toggle('hidden', view.hasModel);
     this.renderer.element.style.display = view.hasModel ? '' : 'none';
     if (!view.hasModel) {
-      this.emptyOverlay.innerHTML = `<p>${view.message ?? 'Este proyecto no tiene modelo 3D asociado.'}</p>`;
+      const msg = document.createElement('p');
+      msg.textContent = view.message ?? 'Este proyecto no tiene modelo 3D asociado.';
+      this.emptyOverlay.replaceChildren(msg);
       return;
+    }
+
+    if (wasHidden) {
+      requestAnimationFrame(() => this.renderer.resize());
     }
 
     this.renderer.render(state.quote, state.scene);

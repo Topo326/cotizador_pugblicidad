@@ -360,6 +360,7 @@ async function bootstrap(): Promise<void> {
   } | null = null;
   let lastNavSignature = '';
   let hydratedTallerKey = '';
+  let shouldResetTallerCamera = false;
 
   const saveDraftSnapshot = (): void => {
     if (savedDraftBeforePreview) return;
@@ -440,7 +441,10 @@ async function bootstrap(): Promise<void> {
     const showTallerBack = Boolean(opsState.tallerActiveComanda && opsState.tallerReturnPage);
     tallerBackBanner.classList.toggle('hidden', !showTallerBack);
     if (showTallerBack && opsState.tallerActiveComanda) {
-      tallerActiveCode.textContent = `${opsState.tallerActiveComanda.codigoComanda} — ${opsState.tallerActiveComanda.resumen}`;
+      const activeDetail = opsState.selectedComanda;
+      tallerActiveCode.textContent = activeDetail
+        ? `${activeDetail.codigoComanda} — ${activeDetail.proyectoNombre}`
+        : `${opsState.tallerActiveComanda.codigoComanda} — ${opsState.tallerActiveComanda.resumen}`;
     }
 
     if (
@@ -467,6 +471,7 @@ async function bootstrap(): Promise<void> {
           store.patchSpec(() => hydratedSpec);
           store.setClientName(detail.proyectoNombre);
           appState = store.getState();
+          shouldResetTallerCamera = true;
         }
       }
     } else if (hydratedTallerKey !== '') {
@@ -505,6 +510,10 @@ async function bootstrap(): Promise<void> {
             ? 'Este proyecto no tiene modelo 3D asociado.'
             : 'Selecciona un proyecto para ver su modelo 3D.',
         });
+        if (shouldResetTallerCamera && tallerHasModel) {
+          shouldResetTallerCamera = false;
+          viewport.resetCamera();
+        }
       } else {
         viewport.render(appState);
       }
@@ -658,7 +667,8 @@ async function bootstrap(): Promise<void> {
       case 'attach-3d-from-quote': {
         const detail = opsStore.getState().selectedComanda;
         if (!detail) break;
-        void opsStore.setModelo3d(detail.id, JSON.stringify(store.getState().spec));
+        const specToAttach = savedDraftBeforePreview?.spec ?? store.getState().spec;
+        void opsStore.setModelo3d(detail.id, JSON.stringify(specToAttach));
         break;
       }
       case 'exit-taller-origin':
