@@ -192,6 +192,38 @@ export function registerComandaRoutes(
     },
   );
 
+  app.patch<{ Params: { id: string } }>(
+    '/api/comandas/:id/modelo3d',
+    { preHandler: guards.requireAdmin },
+    async (request) => {
+      const comandaId = parsePositiveIntParam(request.params.id, 'id');
+      const body = asRecord(request.body);
+      const raw = requireString(body, 'especificacion3dJson', { maxLength: 50_000 });
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(raw);
+      } catch {
+        throw badRequest('El modelo 3D debe ser un JSON v\u00e1lido.');
+      }
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        throw badRequest('El modelo 3D debe ser un objeto JSON.');
+      }
+      return await comandaRepo.setEspecificacion3d(comandaId, raw, request.authUser!);
+    },
+  );
+
+  app.post<{ Params: { id: string; etapaId: string } }>(
+    '/api/comandas/:id/etapas/:etapaId/devolver',
+    { preHandler: guards.requireAdmin },
+    async (request) => {
+      const comandaId = parsePositiveIntParam(request.params.id, 'id');
+      const etapaId = parsePositiveIntParam(request.params.etapaId, 'etapaId');
+      const body = request.body ? asRecord(request.body) : {};
+      const motivo = optionalString(body, 'motivo', { maxLength: 500 });
+      return await comandaRepo.reopenEtapa(comandaId, etapaId, request.authUser!, motivo);
+    },
+  );
+
   app.post<{ Params: { id: string } }>(
     '/api/comandas/:id/adjuntos',
     { preHandler: guards.requireAuth },

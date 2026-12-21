@@ -31,11 +31,15 @@ export class ViewportController {
   private readonly legend: HTMLElement;
   private mountedTab: TabId | null = null;
   private lastJobType: JobType | null = null;
+  private readonly emptyOverlay: HTMLElement;
 
   constructor(private readonly renderer: ThreeSignRenderer) {
     this.shell = document.getElementById('viewport-shell')!;
     const host = document.getElementById('viewport-host')!;
     host.appendChild(renderer.element);
+    this.emptyOverlay = document.createElement('div');
+    this.emptyOverlay.className = 'viewport-empty hidden';
+    host.appendChild(this.emptyOverlay);
 
     this.modeTag = document.getElementById('viewport-mode-tag')!;
     this.btnMontada = document.getElementById('btn-montada')!;
@@ -46,8 +50,19 @@ export class ViewportController {
     this.legend = document.getElementById('exploded-legend')!;
   }
 
-  render(state: AppState): void {
+  render(
+    state: AppState,
+    view: { hasModel: boolean; message?: string } = { hasModel: true },
+  ): void {
     this.mountForTab(state.tab);
+
+    this.emptyOverlay.classList.toggle('hidden', view.hasModel);
+    this.renderer.element.style.display = view.hasModel ? '' : 'none';
+    if (!view.hasModel) {
+      this.emptyOverlay.innerHTML = `<p>${view.message ?? 'Este proyecto no tiene modelo 3D asociado.'}</p>`;
+      return;
+    }
+
     this.renderer.render(state.quote, state.scene);
 
     if (this.lastJobType !== null && this.lastJobType !== state.spec.jobType) {

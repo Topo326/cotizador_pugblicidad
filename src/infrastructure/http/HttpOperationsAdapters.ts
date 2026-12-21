@@ -162,6 +162,20 @@ export class HttpOperationsAdapter implements OperationsPort {
       body: input,
     });
   }
+
+  reopenEtapa(comandaId: number, etapaId: number, motivo?: string): Promise<ComandaDetail> {
+    return this.api.request<ComandaDetail>(
+      `/api/comandas/${comandaId}/etapas/${etapaId}/devolver`,
+      { method: 'POST', body: motivo ? { motivo } : {} },
+    );
+  }
+
+  setModelo3d(comandaId: number, especificacion3dJson: string): Promise<ComandaDetail> {
+    return this.api.request<ComandaDetail>(`/api/comandas/${comandaId}/modelo3d`, {
+      method: 'PATCH',
+      body: { especificacion3dJson },
+    });
+  }
 }
 
 export class HttpCatalogAdapter implements CatalogPort {

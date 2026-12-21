@@ -168,6 +168,68 @@ const MATERIALS_SEED = [
   { nombre: 'Impresión DTF', unidad: 'metro', costo_unitario_actual: 11.0 },
 ] as const;
 
+/** Modelos 3D (SignSpec parcial; se completa con valores por defecto al hidratar) por comanda semilla. */
+const SEED_SPECS_3D: Record<string, Record<string, unknown>> = {
+  'PUG-9X4K2M': {
+    jobType: 'cajaluz',
+    text: 'CUADRO MDF',
+    widthCm: 60,
+    heightCm: 50,
+    depthCm: 4,
+    floorCm: 120,
+    frontMaterial: 'acrilico',
+    frontColor: '#C8A27A',
+    sideColor: '#8B6B43',
+    hasMarquee: false,
+    led: { mode: 'none' },
+    floodlights: { enabled: false },
+    includeInstall: false,
+  },
+  'PUG-5D8V3K': {
+    jobType: 'cajaluz',
+    text: 'ACRILICO',
+    widthCm: 50,
+    heightCm: 60,
+    depthCm: 3,
+    floorCm: 120,
+    frontMaterial: 'acrilico',
+    frontColor: '#E0F2FE',
+    sideColor: '#94A3B8',
+    hasMarquee: false,
+    led: { mode: 'none' },
+    floodlights: { enabled: false },
+    includeInstall: false,
+  },
+  'PUG-3M6T9H': {
+    jobType: 'fachada',
+    text: 'NOVA',
+    widthCm: 300,
+    heightCm: 150,
+    depthCm: 6,
+    floorCm: 220,
+    acmColor: '#111827',
+    hasMarquee: false,
+    frontMaterial: 'alucobond',
+    frontColor: '#F8AE10',
+    sideColor: '#27272A',
+    led: { mode: 'front' },
+    floodlights: { enabled: false },
+  },
+  'PUG-8W2C4P': {
+    jobType: 'neon',
+    text: 'SONRISA',
+    widthCm: 140,
+    heightCm: 50,
+    depthCm: 3,
+    floorCm: 150,
+    frontMaterial: 'acrilico',
+    frontColor: '#FFFFFF',
+    sideColor: '#27272A',
+    hasMarquee: false,
+    floodlights: { enabled: false },
+  },
+};
+
 const CAFE_CENTRAL_SPEC_3D = {
   jobType: 'fachada',
   text: 'CAFE CENTRAL',
@@ -1295,6 +1357,17 @@ export async function seedDatabase(db: SqlDatabase): Promise<{ seeded: boolean }
       )).changes;
     }
   });
+
+  // Backfill idempotente: asocia un modelo 3D a las comandas semilla que aún no lo tienen
+  // (NO sobrescribe especificaciones ya guardadas ni datos reales de producción).
+  for (const [codigo, spec] of Object.entries(SEED_SPECS_3D)) {
+    const res = await db.run(
+      `UPDATE comandas SET especificacion_3d_json = ?
+       WHERE codigo_comanda = ? AND especificacion_3d_json IS NULL`,
+      [JSON.stringify(spec), codigo],
+    );
+    totalChanges += res.changes;
+  }
 
   return { seeded: totalChanges > 0 };
 }

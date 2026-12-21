@@ -321,7 +321,9 @@ export class ComandaRepository {
           `${COMANDA_SUMMARY_SELECT}
            WHERE EXISTS (
              SELECT 1 FROM comanda_etapas e
-             WHERE e.comanda_id = c.id AND e.rol_id = ?
+             WHERE e.comanda_id = c.id
+               AND e.rol_id = ?
+               AND e.estado <> 'completada'
            )
            ORDER BY c.updated_at DESC, c.id DESC`,
           [user.rolId],
@@ -946,6 +948,93 @@ export class ComandaRepository {
       );
     });
 
+    return this.getComandaDetail(comandaId, actor);
+  }
+
+  async reopenEtapa(
+    comandaId: number,
+    etapaId: number,
+    actor: AuthUser,
+    motivo?: string | null,
+  ): Promise<ComandaDetail> {
+    await this.db.transaction(async (tx) => {
+      const row = await tx.get<{
+        id: number;
+        comanda_id: number;
+        nombre_etapa: string;
+        iniciada_at: string | null;
+        estado_general: ComandaEstadoGeneral;
+        notas_internas: string | null;
+      }>(
+        `SELECT
+           e.id,
+           e.comanda_id,
+           e.nombre_etapa,
+           e.iniciada_at,
+           c.estado_general,
+           c.notas_internas
+         FROM comanda_etapas e
+         INNER JOIN comandas c ON c.id = e.comanda_id
+         WHERE e.id = ?`,
+        [etapaId],
+      );
+
+      if (!row || Number(row.comanda_id) !== comandaId) {
+        throw notFound('Etapa no encontrada en esta comanda.');
+      }
+
+      const now = new Date().toISOString();
+
+      await tx.run(
+        `UPDATE comanda_checklist
+         SET completado = 0, completado_por = NULL, completado_at = NULL
+         WHERE etapa_id = ?`,
+        [etapaId],
+      );
+
+      await tx.run(
+        `UPDATE comanda_etapas
+         SET estado = 'en_proceso', iniciada_at = ?, completada_at = NULL
+         WHERE id = ?`,
+        [row.iniciada_at ?? now, etapaId],
+      );
+
+      const cleanMotivo = motivo?.trim() ?? '';
+      const nextNotas = cleanMotivo
+        ? row.notas_internas && row.notas_internas.trim().length > 0
+          ? `${row.notas_internas.trim()}\n[Devolución Admin — ${row.nombre_etapa}]: ${cleanMotivo}`
+          : `[Devolución Admin — ${row.nombre_etapa}]: ${cleanMotivo}`
+        : row.notas_internas;
+
+      const nextEstadoGeneral: ComandaEstadoGeneral =
+        row.estado_general === 'entregada' ? 'entregada' : 'en_proceso';
+
+      await tx.run(
+        `UPDATE comandas
+         SET estado_general = ?, notas_internas = ?, updated_at = ?
+         WHERE id = ?`,
+        [nextEstadoGeneral, nextNotas, now, comandaId],
+      );
+    });
+
+    return this.getComandaDetail(comandaId, actor);
+  }
+
+  async setEspecificacion3d(
+    comandaId: number,
+    especificacion3dJson: string | null,
+    actor: AuthUser,
+  ): Promise<ComandaDetail> {
+    const exists = await this.db.get<{ id: number }>('SELECT id FROM comandas WHERE id = ?', [
+      comandaId,
+    ]);
+    if (!exists) {
+      throw notFound('Comanda no encontrada.');
+    }
+    await this.db.run(
+      'UPDATE comandas SET especificacion_3d_json = ?, updated_at = ? WHERE id = ?',
+      [especificacion3dJson, new Date().toISOString(), comandaId],
+    );
     return this.getComandaDetail(comandaId, actor);
   }
 

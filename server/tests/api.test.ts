@@ -535,4 +535,187 @@ describe('Agencia Pugblicidad API — ERD Oficial 12 tablas + 10 roles', () => {
       else process.env.TURSO_AUTH_TOKEN = prevToken;
     }
   });
+
+  it('8. Bandeja operativa: desaparece al completar etapa y reaparece si Admin devuelve o desmarca check', async () => {
+    const plotter = await loginAs(app, 'plotter', 'Taller123!');
+    const admin = await loginAs(app, 'admin', 'Admin123!');
+
+    // 1. Plotter ve PUG-9X4K2M, PUG-5D8V3K y PUG-3M6T9H inicialmente
+    const initialList = (
+      await app.inject({
+        method: 'GET',
+        url: '/api/comandas',
+        headers: bearer(plotter.token),
+      })
+    ).json<ComandaSummary[]>();
+    const yeidiSummary = initialList.find((c) => c.codigoComanda === 'PUG-9X4K2M')!;
+    expect(yeidiSummary).toBeTruthy();
+    expect(initialList.some((c) => c.codigoComanda === 'PUG-5D8V3K')).toBe(true);
+    expect(initialList.some((c) => c.codigoComanda === 'PUG-3M6T9H')).toBe(true);
+
+    // 2. Plotter marca el último check pendiente de su etapa en PUG-9X4K2M
+    const detailBefore = (
+      await app.inject({
+        method: 'GET',
+        url: `/api/comandas/${yeidiSummary.id}`,
+        headers: bearer(plotter.token),
+      })
+    ).json<ComandaDetail>();
+    const plotterStage = detailBefore.etapas.find((e) => e.rolCodigo === 'plotter')!;
+    const pendingCheck = plotterStage.checklist.find((ck) => !ck.completado)!;
+
+    const completeRes = await app.inject({
+      method: 'PATCH',
+      url: `/api/comandas/${yeidiSummary.id}/checklist/${pendingCheck.id}`,
+      headers: bearer(plotter.token),
+      payload: { completado: true },
+    });
+    expect(completeRes.statusCode).toBe(200);
+    expect(
+      completeRes.json<ComandaDetail>().etapas.find((e) => e.id === plotterStage.id)!.estado,
+    ).toBe('completada');
+
+    // Plotter ya NO ve PUG-9X4K2M en su bandeja
+    const afterCompleteList = (
+      await app.inject({
+        method: 'GET',
+        url: '/api/comandas',
+        headers: bearer(plotter.token),
+      })
+    ).json<ComandaSummary[]>();
+    expect(afterCompleteList.some((c) => c.codigoComanda === 'PUG-9X4K2M')).toBe(false);
+    expect(afterCompleteList.some((c) => c.codigoComanda === 'PUG-5D8V3K')).toBe(true);
+    expect(afterCompleteList.some((c) => c.codigoComanda === 'PUG-3M6T9H')).toBe(true);
+
+    // 3. Plotter recibe 403 si intenta devolver una etapa
+    const forbiddenReopen = await app.inject({
+      method: 'POST',
+      url: `/api/comandas/${yeidiSummary.id}/etapas/${plotterStage.id}/devolver`,
+      headers: bearer(plotter.token),
+      payload: { motivo: 'Intento no autorizado' },
+    });
+    expect(forbiddenReopen.statusCode).toBe(403);
+
+    // 4. Admin sigue viendo PUG-9X4K2M y la devuelve al rol con motivo
+    const adminList = (
+      await app.inject({
+        method: 'GET',
+        url: '/api/comandas',
+        headers: bearer(admin.token),
+      })
+    ).json<ComandaSummary[]>();
+    expect(adminList.some((c) => c.codigoComanda === 'PUG-9X4K2M')).toBe(true);
+
+    const reopenRes = await app.inject({
+      method: 'POST',
+      url: `/api/comandas/${yeidiSummary.id}/etapas/${plotterStage.id}/devolver`,
+      headers: bearer(admin.token),
+      payload: { motivo: 'Repetir laminado por burbuja' },
+    });
+    expect(reopenRes.statusCode).toBe(200);
+    const reopened = reopenRes.json<ComandaDetail>();
+    const reopenedStage = reopened.etapas.find((e) => e.id === plotterStage.id)!;
+    expect(reopenedStage.estado).toBe('en_proceso');
+    expect(reopenedStage.completadaAt).toBeNull();
+    expect(reopenedStage.checklist.every((ck) => !ck.completado)).toBe(true);
+    expect(reopened.notasInternas).toContain('[Devolución Admin — Plotter impresión]: Repetir laminado por burbuja');
+
+    // Plotter vuelve a ver PUG-9X4K2M en su bandeja
+    const afterReopenList = (
+      await app.inject({
+        method: 'GET',
+        url: '/api/comandas',
+        headers: bearer(plotter.token),
+      })
+    ).json<ComandaSummary[]>();
+    expect(afterReopenList.some((c) => c.codigoComanda === 'PUG-9X4K2M')).toBe(true);
+
+    // 5. Plotter vuelve a completar todos los checks y Admin desmarca solo uno
+    for (const ck of reopenedStage.checklist) {
+      const ckRes = await app.inject({
+        method: 'PATCH',
+        url: `/api/comandas/${yeidiSummary.id}/checklist/${ck.id}`,
+        headers: bearer(plotter.token),
+        payload: { completado: true },
+      });
+      expect(ckRes.statusCode).toBe(200);
+    }
+
+    const hiddenAgain = (
+      await app.inject({
+        method: 'GET',
+        url: '/api/comandas',
+        headers: bearer(plotter.token),
+      })
+    ).json<ComandaSummary[]>();
+    expect(hiddenAgain.some((c) => c.codigoComanda === 'PUG-9X4K2M')).toBe(false);
+
+    const adminUncheck = await app.inject({
+      method: 'PATCH',
+      url: `/api/comandas/${yeidiSummary.id}/checklist/${reopenedStage.checklist[0]!.id}`,
+      headers: bearer(admin.token),
+      payload: { completado: false },
+    });
+    expect(adminUncheck.statusCode).toBe(200);
+
+    const visibleAgain = (
+      await app.inject({
+        method: 'GET',
+        url: '/api/comandas',
+        headers: bearer(plotter.token),
+      })
+    ).json<ComandaSummary[]>();
+    expect(visibleAgain.some((c) => c.codigoComanda === 'PUG-9X4K2M')).toBe(true);
+  });
+
+  it('9. Modelo 3D por comanda: las semillas traen especificacion3dJson distinta y solo Admin puede asociarlo', async () => {
+    const admin = await loginAs(app, 'admin', 'Admin123!');
+    const plotter = await loginAs(app, 'plotter', 'Taller123!');
+
+    const list = (
+      await app.inject({ method: 'GET', url: '/api/comandas', headers: bearer(admin.token) })
+    ).json<ComandaSummary[]>();
+    const specs = new Set<string>();
+    for (const c of list) {
+      const detail = (
+        await app.inject({
+          method: 'GET',
+          url: `/api/comandas/${c.id}`,
+          headers: bearer(admin.token),
+        })
+      ).json<ComandaDetail>();
+      expect(detail.especificacion3dJson, `Falta modelo 3D en ${c.codigoComanda}`).toBeTruthy();
+      JSON.parse(detail.especificacion3dJson!);
+      specs.add(detail.especificacion3dJson!);
+    }
+    expect(specs.size).toBe(list.length);
+
+    const target = list[0]!;
+    const newSpec = JSON.stringify({ jobType: 'neon', text: 'NUEVO', widthCm: 100, heightCm: 40 });
+
+    const forbiddenRes = await app.inject({
+      method: 'PATCH',
+      url: `/api/comandas/${target.id}/modelo3d`,
+      headers: bearer(plotter.token),
+      payload: { especificacion3dJson: newSpec },
+    });
+    expect(forbiddenRes.statusCode).toBe(403);
+
+    const invalidRes = await app.inject({
+      method: 'PATCH',
+      url: `/api/comandas/${target.id}/modelo3d`,
+      headers: bearer(admin.token),
+      payload: { especificacion3dJson: 'no-es-json' },
+    });
+    expect(invalidRes.statusCode).toBe(400);
+
+    const okRes = await app.inject({
+      method: 'PATCH',
+      url: `/api/comandas/${target.id}/modelo3d`,
+      headers: bearer(admin.token),
+      payload: { especificacion3dJson: newSpec },
+    });
+    expect(okRes.statusCode).toBe(200);
+    expect(okRes.json<ComandaDetail>().especificacion3dJson).toBe(newSpec);
+  });
 });

@@ -33,6 +33,8 @@ import {
   LogoutUser,
   LookupPublicComanda,
   RestoreSession,
+  ReopenComandaEtapa,
+  SetComandaModelo3d,
   SaveMaterial,
   ToggleChecklistItem,
   UpdateComandaEstado,
@@ -127,6 +129,8 @@ function createOfflineOperationsAdapters(): OperationsBundle {
       updateComandaEstado: async () => unavailable(),
       toggleChecklistItem: async () => unavailable(),
       addAdjunto: async () => unavailable(),
+      reopenEtapa: async () => unavailable(),
+      setModelo3d: async () => unavailable(),
     },
     catalog: {
       listRoles: async () => unavailable(),
@@ -296,6 +300,8 @@ async function bootstrap(): Promise<void> {
       updateComandaEstado: new UpdateComandaEstado(opsBundle.operations),
       toggleChecklistItem: new ToggleChecklistItem(opsBundle.operations),
       addAdjunto: new AddComandaAttachment(opsBundle.operations),
+      reopenEtapa: new ReopenComandaEtapa(opsBundle.operations),
+      setModelo3d: new SetComandaModelo3d(opsBundle.operations),
       getProgressMetrics: new GetProgressMetrics(opsBundle.metrics),
       listCatalog: new ListCatalog(opsBundle.catalog),
       createEmpleado: new CreateEmpleado(opsBundle.catalog),
@@ -353,6 +359,7 @@ async function bootstrap(): Promise<void> {
     showClientPrice: boolean;
   } | null = null;
   let lastNavSignature = '';
+  let hydratedTallerKey = '';
 
   const saveDraftSnapshot = (): void => {
     if (savedDraftBeforePreview) return;
@@ -409,7 +416,7 @@ async function bootstrap(): Promise<void> {
   };
 
   const renderAll = (): void => {
-    const appState = store.getState();
+    let appState = store.getState();
     const opsState = opsStore.getState();
 
     brandName.textContent = 'Pugblicidad';
@@ -448,6 +455,30 @@ async function bootstrap(): Promise<void> {
       }
     }
 
+    // Modo Taller 3D por comanda real: hidrata el visor con el modelo de la comanda seleccionada.
+    if (opsState.page === 'taller') {
+      const detail = opsState.selectedComanda;
+      const key = detail ? `${detail.id}|${detail.especificacion3dJson ?? ''}` : 'none';
+      if (key !== hydratedTallerKey) {
+        hydratedTallerKey = key;
+        const hydratedSpec = parseSignSpecJson(detail?.especificacion3dJson);
+        if (detail && hydratedSpec) {
+          saveDraftSnapshot();
+          store.patchSpec(() => hydratedSpec);
+          store.setClientName(detail.proyectoNombre);
+          appState = store.getState();
+        }
+      }
+    } else if (hydratedTallerKey !== '') {
+      hydratedTallerKey = '';
+      restoreDraftSnapshot();
+      appState = store.getState();
+    }
+    const tallerDetail = opsState.selectedComanda;
+    const tallerHasModel = Boolean(
+      opsState.page === 'taller' && tallerDetail && parseSignSpecJson(tallerDetail.especificacion3dJson),
+    );
+
     if (opsState.page === 'landing') {
       landingView.render(opsState);
     } else if (opsState.page === 'consulta') {
@@ -460,14 +491,23 @@ async function bootstrap(): Promise<void> {
 
     cotizadorView.render(appState);
     clientView.render(appState);
-    tallerView.render(appState);
+    tallerView.render(appState, opsState, { hasModel: tallerHasModel });
     if (hideTallerCosts) {
       maskTallerCostsDom();
     }
     costsView.render(appState);
 
     if (opsState.page === 'cotizador' || opsState.page === 'cliente' || opsState.page === 'taller') {
-      viewport.render(appState);
+      if (opsState.page === 'taller') {
+        viewport.render(appState, {
+          hasModel: tallerHasModel,
+          message: tallerDetail
+            ? 'Este proyecto no tiene modelo 3D asociado.'
+            : 'Selecciona un proyecto para ver su modelo 3D.',
+        });
+      } else {
+        viewport.render(appState);
+      }
     }
   };
 
@@ -581,19 +621,44 @@ async function bootstrap(): Promise<void> {
       }
       case 'open-taller-comanda': {
         const detail = opsStore.getState().selectedComanda;
-        const spec = parseSignSpecJson(detail?.especificacion3dJson);
-        if (!detail || !spec) {
-          opsStore.notify('Esta comanda no tiene especificación 3D válida.', 'error');
-          break;
-        }
-        saveDraftSnapshot();
-        store.patchSpec(() => spec);
-        store.setClientName(detail.proyectoNombre);
+        if (!detail) break;
         opsStore.enterTallerForComanda({
           id: detail.id,
           codigoComanda: detail.codigoComanda,
           resumen: detail.proyectoNombre,
         });
+        break;
+      }
+      case 'toggle-etapa-detail': {
+        const etapaId = Number(target.dataset.etapa);
+        if (Number.isFinite(etapaId)) {
+          tallerView.toggleDetail(etapaId);
+          tallerView.render(store.getState(), opsStore.getState(), {
+            hasModel: Boolean(
+              parseSignSpecJson(opsStore.getState().selectedComanda?.especificacion3dJson),
+            ),
+          });
+        }
+        break;
+      }
+      case 'reopen-etapa': {
+        const comandaId = Number(target.dataset.comanda);
+        const etapaId = Number(target.dataset.etapa);
+        const etapaNombre = target.dataset.etapaNombre ?? 'esta etapa';
+        const rolNombre = target.dataset.rolNombre ?? 'el rol';
+        if (!Number.isFinite(comandaId) || !Number.isFinite(etapaId)) break;
+        const motivo = window.prompt(
+          `¿Motivo para devolver "${etapaNombre}" a ${rolNombre}? (opcional)`,
+          '',
+        );
+        if (motivo === null) break;
+        void opsStore.reopenEtapa(comandaId, etapaId, motivo.trim() || undefined);
+        break;
+      }
+      case 'attach-3d-from-quote': {
+        const detail = opsStore.getState().selectedComanda;
+        if (!detail) break;
+        void opsStore.setModelo3d(detail.id, JSON.stringify(store.getState().spec));
         break;
       }
       case 'exit-taller-origin':
@@ -777,9 +842,6 @@ async function bootstrap(): Promise<void> {
         printView.print(doc, preview);
         break;
       }
-      case 'toggle-step':
-        if (arg) store.toggleChecklistStep(arg);
-        break;
       case 'reset-config':
         costsView.handleResetClick();
         break;
@@ -889,6 +951,9 @@ async function bootstrap(): Promise<void> {
 
     if (el.id === 'ops-filter-estado') {
       opsStore.setFilters({ estadoFilter: (el as HTMLSelectElement).value });
+    } else if (el.dataset.actionChange === 'taller-select-comanda') {
+      const id = Number((el as HTMLSelectElement).value);
+      if (Number.isFinite(id) && id > 0) void opsStore.selectComanda(id);
     } else if (el.dataset.actionChange === 'toggle-check') {
       const comandaId = Number(el.dataset.comanda);
       const checkId = Number(el.dataset.check);

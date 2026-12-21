@@ -13,6 +13,8 @@ import type {
   LogoutUser,
   LookupPublicComanda,
   RestoreSession,
+  ReopenComandaEtapa,
+  SetComandaModelo3d,
   SaveMaterial,
   ToggleChecklistItem,
   UpdateComandaEstado,
@@ -144,6 +146,8 @@ export interface OperationsUseCases {
   updateComandaEstado: UpdateComandaEstado;
   toggleChecklistItem: ToggleChecklistItem;
   addAdjunto: AddComandaAttachment;
+  reopenEtapa: ReopenComandaEtapa;
+  setModelo3d: SetComandaModelo3d;
   getProgressMetrics: GetProgressMetrics;
   listCatalog: ListCatalog;
   createEmpleado: CreateEmpleado;
@@ -602,6 +606,23 @@ export class OperationsStore {
       const metrics = this.state.user?.esAdmin
         ? await this.uc.getProgressMetrics.execute()
         : this.state.metrics;
+      const stillVisible = comandas.some((c) => c.id === updated.id);
+      if (!stillVisible) {
+        // El rol terminó su etapa: la comanda sale de su bandeja y pasa a revisión del admin.
+        const nextId = comandas[0]?.id ?? null;
+        const nextDetail = nextId !== null ? await this.uc.getComandaDetail.execute(nextId) : null;
+        this.commit({
+          comandas,
+          selectedComandaId: nextId,
+          selectedComanda: nextDetail,
+          metrics,
+        });
+        this.notify(
+          'Etapa completada. La comanda salió de tu bandeja y pasó a revisión de administración.',
+          'success',
+        );
+        return;
+      }
       this.commit({
         selectedComanda: updated,
         selectedComandaId: updated.id,
@@ -615,6 +636,39 @@ export class OperationsStore {
     } catch (err) {
       if (this.handleUnauthorized(err)) return;
       this.notify(errorMessageOf(err, 'No se pudo actualizar la tarea del checklist.'), 'error');
+    }
+  }
+
+  async reopenEtapa(comandaId: number, etapaId: number, motivo?: string): Promise<void> {
+    try {
+      const updated = await this.uc.reopenEtapa.execute(comandaId, etapaId, motivo);
+      const comandas = await this.uc.listComandas.execute();
+      const metrics = this.state.user?.esAdmin
+        ? await this.uc.getProgressMetrics.execute()
+        : this.state.metrics;
+      this.commit({
+        selectedComanda: updated,
+        selectedComandaId: updated.id,
+        comandas,
+        metrics,
+      });
+      this.notify('Etapa devuelta al rol operativo. Ya vuelve a aparecer en su bandeja.', 'success');
+    } catch (err) {
+      if (this.handleUnauthorized(err)) return;
+      this.notify(errorMessageOf(err, 'No se pudo devolver la etapa.'), 'error');
+    }
+  }
+
+  async setModelo3d(comandaId: number, especificacion3dJson: string): Promise<boolean> {
+    try {
+      const updated = await this.uc.setModelo3d.execute(comandaId, especificacion3dJson);
+      this.commit({ selectedComanda: updated, selectedComandaId: updated.id });
+      this.notify('Modelo 3D asociado a la comanda.', 'success');
+      return true;
+    } catch (err) {
+      if (this.handleUnauthorized(err)) return false;
+      this.notify(errorMessageOf(err, 'No se pudo asociar el modelo 3D.'), 'error');
+      return false;
     }
   }
 

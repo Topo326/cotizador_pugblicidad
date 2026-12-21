@@ -348,13 +348,13 @@ export class OperationsPanelView {
           <div class="row wrap">
             <span class="pill">${escapeHtml(user.rolNombre)}</span>
             <span class="badge ${state.backendMode === 'api' ? 'badge-good' : 'badge-warn'}">
-              ${state.backendMode === 'api' ? 'SQLite Live' : 'Entorno demo'}
+              ${state.backendMode === 'api' ? 'Servidor conectado' : 'Entorno demo'}
             </span>
           </div>
           <h2 class="tv-title">Mi Bandeja — ${escapeHtml(user.nombre)}</h2>
           <p class="muted small">
-            Mostrando las comandas vinculadas a tu rol operativo (<strong>${escapeHtml(user.rolNombre)}</strong>).
-            Solo puedes marcar las tareas del checklist pertenecientes a tus etapas.
+            Mostrando solo las comandas con tareas pendientes para tu rol (<strong>${escapeHtml(user.rolNombre)}</strong>).
+            Al completar todas tus tareas, la comanda sale de tu bandeja y pasa a revisión de administración.
           </p>
         </div>
         <div class="row wrap">
@@ -410,7 +410,7 @@ export class OperationsPanelView {
         <div class="ops-list">
           ${
             filtered.length === 0
-              ? `<div class="card empty-state"><p class="muted small">No tienes comandas asignadas con estos filtros.</p></div>`
+              ? `<div class="card empty-state"><p class="muted small">${state.searchQuery.trim() || state.estadoFilter !== 'todas' ? 'No tienes comandas con estos filtros.' : '¡Al día! No tienes tareas pendientes en tu bandeja.'}</p></div>`
               : filtered.map((c) => this.renderComandaCard(c, c.id === state.selectedComandaId, false)).join('')
           }
         </div>
@@ -743,6 +743,11 @@ export class OperationsPanelView {
                     ${etapa.iniciadaAt ? `Inicio: ${escapeHtml(formatDateTime(etapa.iniciadaAt))}` : 'Sin iniciar'}
                     ${etapa.completadaAt ? ` · Completada: ${escapeHtml(formatDateTime(etapa.completadaAt))}` : ''}
                   </div>
+                  ${
+                    isAdmin && etapa.estado === 'completada'
+                      ? `<div class="row"><button type="button" class="btn-mini btn-warn" data-action="reopen-etapa" data-comanda="${detail.id}" data-etapa="${etapa.id}" data-etapa-nombre="${escapeHtml(etapa.nombreEtapa)}" data-rol-nombre="${escapeHtml(etapa.rolNombre)}">Devolver al rol</button></div>`
+                      : ''
+                  }
                   <div class="checklist-group">
                     ${etapa.checklist
                       .map(
@@ -869,11 +874,7 @@ export class OperationsPanelView {
 
         <div class="row between wrap">
           <div class="row wrap">
-            ${
-              validSpec
-                ? `<button type="button" class="btn btn-primary btn-sm" data-action="open-taller-comanda" data-id="${detail.id}">Abrir en Modo Taller 3D</button>`
-                : ''
-            }
+            ${`<button type="button" class="btn btn-primary btn-sm" data-action="open-taller-comanda" data-id="${detail.id}">Abrir en Modo Taller 3D</button>`}
             ${
               isAdmin && validSpec
                 ? `<button type="button" class="btn btn-ghost btn-sm" data-action="open-client-admin-comanda" data-id="${detail.id}">Vista Cliente 3D</button>

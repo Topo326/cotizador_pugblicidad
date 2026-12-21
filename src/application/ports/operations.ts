@@ -55,6 +55,8 @@ export interface OperationsPort {
     completado: boolean,
   ): Promise<ComandaDetail>;
   addAdjunto(comandaId: number, input: CreateAdjuntoInput): Promise<AdjuntoRecord>;
+  reopenEtapa(comandaId: number, etapaId: number, motivo?: string): Promise<ComandaDetail>;
+  setModelo3d(comandaId: number, especificacion3dJson: string): Promise<ComandaDetail>;
 }
 
 export interface CatalogPort {

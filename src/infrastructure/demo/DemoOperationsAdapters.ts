@@ -378,7 +378,7 @@ function createDemoSeedState(): DemoDatabaseState {
       clienteId: 1,
       estadoGeneral: 'en_proceso',
       notasInternas: 'Verificar orientación vertical del cuadro 50x60 antes del laminado. Anticipo 50% confirmado.',
-      especificacion3dJson: null,
+      especificacion3dJson: JSON.stringify({ jobType: 'cajaluz', text: 'CUADRO MDF', widthCm: 60, heightCm: 50, depthCm: 4, floorCm: 120, frontMaterial: 'acrilico', frontColor: '#C8A27A', sideColor: '#8B6B43', hasMarquee: false, led: { mode: 'none' }, floodlights: { enabled: false }, includeInstall: false }),
       margenPct: 45,
       precioVentaUsd: roundUsd(cmd1Costo * 1.45),
       createdAt: '2026-12-18T14:00:00.000Z',
@@ -404,7 +404,7 @@ function createDemoSeedState(): DemoDatabaseState {
       clienteId: 3,
       estadoGeneral: 'en_proceso',
       notasInternas: 'Retirar film protector del acrílico justo antes del montaje final para evitar rayas.',
-      especificacion3dJson: null,
+      especificacion3dJson: JSON.stringify({ jobType: 'cajaluz', text: 'ACRILICO', widthCm: 50, heightCm: 60, depthCm: 3, floorCm: 120, frontMaterial: 'acrilico', frontColor: '#E0F2FE', sideColor: '#94A3B8', hasMarquee: false, led: { mode: 'none' }, floodlights: { enabled: false }, includeInstall: false }),
       margenPct: 45,
       precioVentaUsd: roundUsd(cmd3Costo * 1.45),
       createdAt: '2026-12-19T10:30:00.000Z',
@@ -417,7 +417,7 @@ function createDemoSeedState(): DemoDatabaseState {
       clienteId: 4,
       estadoGeneral: 'en_proceso',
       notasInternas: 'Cliente necesita las franelas DTF listas primero para evento del viernes.',
-      especificacion3dJson: null,
+      especificacion3dJson: JSON.stringify({ jobType: 'fachada', text: 'NOVA', widthCm: 300, heightCm: 150, depthCm: 6, floorCm: 220, acmColor: '#111827', hasMarquee: false, frontMaterial: 'alucobond', frontColor: '#F8AE10', sideColor: '#27272A', led: { mode: 'front' }, floodlights: { enabled: false } }),
       margenPct: 45,
       precioVentaUsd: roundUsd(cmd4Costo * 1.45),
       createdAt: '2026-12-18T09:00:00.000Z',
@@ -430,7 +430,7 @@ function createDemoSeedState(): DemoDatabaseState {
       clienteId: 5,
       estadoGeneral: 'completada',
       notasInternas: 'Orden finalizada y probada en banco 24 h. Pendiente coordinar retiro o entrega.',
-      especificacion3dJson: null,
+      especificacion3dJson: JSON.stringify({ jobType: 'neon', text: 'SONRISA', widthCm: 140, heightCm: 50, depthCm: 3, floorCm: 150, frontMaterial: 'acrilico', frontColor: '#FFFFFF', sideColor: '#27272A', hasMarquee: false, floodlights: { enabled: false } }),
       margenPct: 45,
       precioVentaUsd: roundUsd(cmd5Costo * 1.45),
       createdAt: '2026-12-12T10:00:00.000Z',
@@ -1011,7 +1011,9 @@ export function createDemoOperationsAdapters(): DemoOperationsAdaptersBundle {
       const list = canSeeAll
         ? state.comandas
         : state.comandas.filter((c) =>
-            state.comandaEtapas.some((e) => e.comandaId === c.id && e.rolId === user.rolId),
+            state.comandaEtapas.some(
+              (e) => e.comandaId === c.id && e.rolId === user.rolId && e.estado !== 'completada',
+            ),
           );
       return list
         .slice()
@@ -1136,6 +1138,49 @@ export function createDemoOperationsAdapters(): DemoOperationsAdaptersBundle {
         });
       }
 
+      store.write(state);
+      return mapDetail(state, comanda, actor);
+    },
+
+    async reopenEtapa(
+      comandaId: number,
+      etapaId: number,
+      motivo?: string,
+    ): Promise<ComandaDetail> {
+      const state = store.read();
+      const actor = requireAdmin(state);
+      const comanda = state.comandas.find((c) => c.id === comandaId);
+      const etapa = state.comandaEtapas.find((e) => e.id === etapaId);
+      if (!comanda || !etapa || etapa.comandaId !== comandaId) {
+        throw new ApiError(404, 'Etapa no encontrada en esta comanda.', 'NOT_FOUND');
+      }
+      const now = new Date().toISOString();
+      for (const ck of state.comandaChecklist.filter((c) => c.etapaId === etapa.id)) {
+        ck.completado = false;
+        ck.completadoPor = null;
+        ck.completadoAt = null;
+      }
+      etapa.estado = 'en_proceso';
+      etapa.iniciadaAt = etapa.iniciadaAt ?? now;
+      etapa.completadaAt = null;
+      const clean = motivo?.trim();
+      if (clean) {
+        const entry = `[Devolución Admin — ${etapa.nombreEtapa}]: ${clean}`;
+        comanda.notasInternas = comanda.notasInternas ? `${comanda.notasInternas}\n${entry}` : entry;
+      }
+      if (comanda.estadoGeneral !== 'entregada') comanda.estadoGeneral = 'en_proceso';
+      comanda.updatedAt = now;
+      store.write(state);
+      return mapDetail(state, comanda, actor);
+    },
+
+    async setModelo3d(comandaId: number, especificacion3dJson: string): Promise<ComandaDetail> {
+      const state = store.read();
+      const actor = requireAdmin(state);
+      const comanda = state.comandas.find((c) => c.id === comandaId);
+      if (!comanda) throw new ApiError(404, 'Comanda no encontrada.', 'NOT_FOUND');
+      comanda.especificacion3dJson = especificacion3dJson;
+      comanda.updatedAt = new Date().toISOString();
       store.write(state);
       return mapDetail(state, comanda, actor);
     },

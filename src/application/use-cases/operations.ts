@@ -131,6 +131,22 @@ export class ToggleChecklistItem {
   }
 }
 
+export class ReopenComandaEtapa {
+  constructor(private readonly ops: OperationsPort) {}
+
+  execute(comandaId: number, etapaId: number, motivo?: string): Promise<ComandaDetail> {
+    return this.ops.reopenEtapa(comandaId, etapaId, motivo);
+  }
+}
+
+export class SetComandaModelo3d {
+  constructor(private readonly ops: OperationsPort) {}
+
+  execute(comandaId: number, especificacion3dJson: string): Promise<ComandaDetail> {
+    return this.ops.setModelo3d(comandaId, especificacion3dJson);
+  }
+}
+
 export class AddComandaAttachment {
   constructor(private readonly ops: OperationsPort) {}
 
