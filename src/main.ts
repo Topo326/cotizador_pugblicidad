@@ -53,7 +53,6 @@ import { ApiClient, ApiError, resolveApiBaseUrl } from './infrastructure/http/Ap
 import { createHttpOperationsAdapters } from './infrastructure/http/HttpOperationsAdapters';
 import { ThreeSignRenderer } from './infrastructure/rendering/ThreeSignRenderer';
 import {
-  MemoryStorage,
   StorageCartRepository,
   StorageDraftRepository,
   StoragePricingConfigRepository,
@@ -72,9 +71,12 @@ import {
 import { ClientLookupView } from './presentation/views/ClientLookupView';
 import { ClientView } from './presentation/views/ClientView';
 import { ConfirmModalView } from './presentation/views/ConfirmModalView';
+import { CookieConsentView } from './presentation/views/CookieConsentView';
 import { CostsView } from './presentation/views/CostsView';
 import { CotizadorView } from './presentation/views/CotizadorView';
+import { ErrorView } from './presentation/views/ErrorView';
 import { LandingView } from './presentation/views/LandingView';
+import { LegalView } from './presentation/views/LegalView';
 import { LoginView } from './presentation/views/LoginView';
 import { NavbarController } from './presentation/views/NavbarController';
 import { OperationsPanelView } from './presentation/views/OperationsPanelView';
@@ -82,9 +84,17 @@ import { PrintView } from './presentation/views/PrintView';
 import { TallerView } from './presentation/views/TallerView';
 import { ToastView } from './presentation/views/ToastView';
 import { ViewportController } from './presentation/views/ViewportController';
+import {
+  clearOptionalStorage,
+  hasPreferenceConsent,
+  loadCookieConsent,
+  saveCookieConsent,
+  THEME_STORAGE_KEY,
+  type SimpleStorage,
+} from './shared/cookieConsent';
+import { parseErrorCodeParam } from './shared/httpErrors';
 
 type ThemeMode = 'light' | 'dark';
-const THEME_STORAGE_KEY = 'pugblicidad.theme';
 
 const MOON_ICON =
   '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>';
@@ -153,14 +163,23 @@ function createOfflineOperationsAdapters(): OperationsBundle {
   };
 }
 
-function resolveStorage(): KeyValueStorage {
+function resolveStorage(): KeyValueStorage & SimpleStorage {
   try {
     const testKey = '__pug_test__';
     window.localStorage.setItem(testKey, '1');
     window.localStorage.removeItem(testKey);
     return window.localStorage;
   } catch {
-    return new MemoryStorage();
+    const fallback = new Map<string, string>();
+    return {
+      getItem: (key) => fallback.get(key) ?? null,
+      setItem: (key, value) => {
+        fallback.set(key, value);
+      },
+      removeItem: (key) => {
+        fallback.delete(key);
+      },
+    };
   }
 }
 
@@ -220,8 +239,9 @@ async function bootstrap(): Promise<void> {
   const logoImg = document.getElementById('brand-logo-img') as HTMLImageElement | null;
   if (logoImg) logoImg.src = logoUrl;
 
+  let currentConsent = loadCookieConsent(storage);
   const themeToggleBtn = document.getElementById('theme-toggle-btn');
-  let currentTheme: ThemeMode = loadTheme(storage);
+  let currentTheme: ThemeMode = hasPreferenceConsent(currentConsent) ? loadTheme(storage) : 'light';
   applyTheme(currentTheme, themeToggleBtn);
 
   // 1. Infraestructura del cotizador 3D (existente, intacta)
@@ -350,6 +370,61 @@ async function bootstrap(): Promise<void> {
   const tallerBackBanner = document.getElementById('taller-back-banner')!;
   const tallerActiveCode = document.getElementById('taller-active-code')!;
 
+  const navigateToLegal = (doc: 'privacidad' | 'terminos' | 'cookies'): void => {
+    navbar.close();
+    landingView.closeServiceModal();
+    if (window.location.hash !== `#/${doc}`) {
+      window.location.hash = `#/${doc}`;
+    }
+    opsStore.openLegal(doc);
+    window.scrollTo({ top: 0, behavior: 'auto' });
+  };
+  const navigateHome = (): void => {
+    navbar.close();
+    if (window.location.hash.startsWith('#/')) {
+      window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}`);
+    }
+    opsStore.setPage('landing');
+    window.scrollTo({ top: 0, behavior: 'auto' });
+  };
+  const cookieConsentView = new CookieConsentView({
+    onSave: (prefs) => {
+      currentConsent = saveCookieConsent(storage, prefs);
+      if (hasPreferenceConsent(currentConsent)) {
+        storage.setItem(THEME_STORAGE_KEY, currentTheme);
+      } else {
+        clearOptionalStorage(storage);
+      }
+      toastView.show('Preferencias de cookies y términos guardadas.', 'success');
+    },
+    onOpenLegal: (doc) => {
+      navigateToLegal(doc);
+    },
+  });
+  const legalView = new LegalView(document.getElementById('tab-legal')!, {
+    onSelectDoc: (doc) => navigateToLegal(doc),
+    onGoHome: () => navigateHome(),
+    onOpenCookieSettings: (opener) => cookieConsentView.openModal(currentConsent, opener ?? null),
+  });
+  const errorView = new ErrorView(document.getElementById('tab-error')!, {
+    onGoHome: () => navigateHome(),
+    onGoLogin: () => {
+      if (window.location.hash.startsWith('#/')) {
+        window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}`);
+      }
+      opsStore.setPage('login');
+    },
+    onGoConsulta: () => {
+      if (window.location.hash.startsWith('#/')) {
+        window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}`);
+      }
+      opsStore.setPage('consulta');
+    },
+    onRetry: () => {
+      window.location.reload();
+    },
+  });
+
   const allPages: readonly PageId[] = [
     'landing',
     'consulta',
@@ -359,6 +434,8 @@ async function bootstrap(): Promise<void> {
     'cliente',
     'taller',
     'costos',
+    'legal',
+    'error',
   ];
 
   let savedDraftBeforePreview: {
@@ -460,6 +537,10 @@ async function bootstrap(): Promise<void> {
 
     if (opsState.page === 'landing') {
       landingView.render(opsState);
+    } else if (opsState.page === 'legal') {
+      legalView.render(opsState.legalDoc);
+    } else if (opsState.page === 'error') {
+      errorView.render(opsState.errorPage?.status ?? 404, opsState.errorPage?.detail);
     } else if (opsState.page === 'consulta') {
       lookupView.render(opsState);
     } else if (opsState.page === 'login') {
@@ -510,8 +591,20 @@ async function bootstrap(): Promise<void> {
     switch (action) {
       case 'toggle-theme':
         currentTheme = currentTheme === 'dark' ? 'light' : 'dark';
-        storage.setItem(THEME_STORAGE_KEY, currentTheme);
+        if (hasPreferenceConsent(currentConsent)) {
+          storage.setItem(THEME_STORAGE_KEY, currentTheme);
+        }
         applyTheme(currentTheme, themeToggleBtn);
+        break;
+      case 'open-legal': {
+        const doc = target.dataset.doc;
+        if (doc === 'privacidad' || doc === 'terminos' || doc === 'cookies') {
+          navigateToLegal(doc);
+        }
+        break;
+      }
+      case 'open-cookie-settings':
+        cookieConsentView.openModal(currentConsent, target);
         break;
       case 'toggle-nav-menu':
         navbar.toggle();
@@ -546,6 +639,9 @@ async function bootstrap(): Promise<void> {
       case 'tab':
         navbar.close();
         landingView.closeServiceModal();
+        if (window.location.hash.startsWith('#/')) {
+          window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}`);
+        }
         if (arg === 'cotizador') {
           restoreDraftSnapshot();
         }
@@ -1001,6 +1097,10 @@ async function bootstrap(): Promise<void> {
   document.addEventListener('keydown', (event) => {
     if (event.key === 'Escape') {
       if (confirmModal.isOpen()) return;
+      if (cookieConsentView.isModalOpen()) {
+        cookieConsentView.closeModal();
+        return;
+      }
       landingView.closeServiceModal();
       navbar.close();
     }
@@ -1008,8 +1108,48 @@ async function bootstrap(): Promise<void> {
 
   window.addEventListener('pagehide', () => landingView.stopAutoplay());
 
+  const syncRouteFromLocation = (): void => {
+    const params = new URLSearchParams(window.location.search);
+    const errorParam = parseErrorCodeParam(params.get('error'));
+    if (errorParam !== null) {
+      opsStore.openError(errorParam);
+      return;
+    }
+
+    const hash = window.location.hash.trim();
+    if (!hash || hash === '#' || hash === '#/' || hash === '#/inicio') {
+      if (opsStore.getState().page === 'legal' || opsStore.getState().page === 'error') {
+        opsStore.setPage('landing');
+      }
+      return;
+    }
+    if (!hash.startsWith('#/')) {
+      return;
+    }
+
+    const cleanRoute = hash.slice(2).replace(/\/+$/, '').toLowerCase();
+    if (cleanRoute === 'privacidad' || cleanRoute === 'terminos' || cleanRoute === 'cookies') {
+      opsStore.openLegal(cleanRoute);
+      return;
+    }
+    if (cleanRoute.startsWith('error/')) {
+      const code = parseErrorCodeParam(cleanRoute.slice('error/'.length));
+      opsStore.openError(code ?? 404);
+      return;
+    }
+    if (cleanRoute === 'error') {
+      opsStore.openError(404);
+      return;
+    }
+    opsStore.openError(404);
+  };
+
+  window.addEventListener('hashchange', syncRouteFromLocation);
+
   // Render inicial inmediato en Landing (o restaura sesión activa si existe)
+  syncRouteFromLocation();
   renderAll();
+  cookieConsentView.showBannerIfNeeded(currentConsent);
   if (serviceAvailable) {
     await opsStore.restoreSession();
   }

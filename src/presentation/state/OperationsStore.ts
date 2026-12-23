@@ -56,7 +56,11 @@ export type PageId =
   | 'cotizador'
   | 'cliente'
   | 'taller'
-  | 'costos';
+  | 'costos'
+  | 'legal'
+  | 'error';
+
+export type LegalDocId = 'privacidad' | 'terminos' | 'cookies';
 
 export type OperationsSubTab = 'resumen' | 'comandas' | 'crear' | 'sesiones' | 'equipo';
 
@@ -113,6 +117,8 @@ function writeStaffGateSession(unlocked: boolean): void {
 
 export interface OperationsState {
   page: PageId;
+  legalDoc: LegalDocId;
+  errorPage: { status: number; detail?: string } | null;
   backendMode: OperationsBackendMode;
   isDemoMode: boolean;
   serviceAvailable: boolean;
@@ -228,6 +234,8 @@ export class OperationsStore {
   ) {
     this.state = {
       page: 'landing',
+      legalDoc: 'privacidad',
+      errorPage: null,
       backendMode,
       isDemoMode: options?.isDemoMode ?? backendMode === 'demo',
       serviceAvailable: options?.serviceAvailable ?? true,
@@ -334,6 +342,9 @@ export class OperationsStore {
     }
 
     const patch: Partial<OperationsState> = { page };
+    if (page !== 'error' && this.state.errorPage) {
+      patch.errorPage = null;
+    }
     if (page !== 'cliente' && this.state.clientReadonlyMode) {
       patch.clientReadonlyMode = false;
     }
@@ -341,6 +352,23 @@ export class OperationsStore {
       patch.tallerReturnPage = null;
     }
     this.commit(patch);
+  }
+
+  openLegal(doc: LegalDocId): void {
+    this.commit({
+      page: 'legal',
+      legalDoc: doc,
+      errorPage: null,
+      clientReadonlyMode: false,
+    });
+  }
+
+  openError(status: number, detail?: string): void {
+    this.commit({
+      page: 'error',
+      errorPage: { status, detail },
+      clientReadonlyMode: false,
+    });
   }
 
   setOpsSubTab(opsSubTab: OperationsSubTab): void {

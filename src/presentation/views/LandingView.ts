@@ -492,23 +492,31 @@ export class LandingView {
 
         <!-- FOOTER SOBRIO -->
         <footer class="lp-footer">
-          <div class="lp-footer-brand">
-            <div class="brand-logo brand-logo-sm">
-              <img src="${escapeHtml(logoUrl)}" alt="Pugblicidad" />
+          <div class="lp-footer-main">
+            <div class="lp-footer-brand">
+              <div class="brand-logo brand-logo-sm">
+                <img src="${escapeHtml(logoUrl)}" alt="Pugblicidad" />
+              </div>
+              <span class="lp-footer-name">Pugblicidad</span>
             </div>
-            <span class="lp-footer-name">Pugblicidad</span>
+            <p class="lp-footer-copy">© 2026 Pugblicidad. Todos los derechos reservados.</p>
+            <div class="lp-footer-links">
+              <a class="lp-social-link" href="${escapeHtml(safeIg)}" target="_blank" rel="noopener noreferrer" aria-label="Instagram oficial de Pugblicidad">
+                ${INSTAGRAM_ICON}
+                <span>Instagram</span>
+              </a>
+              <button type="button" class="lp-social-link" data-action="contact-whatsapp" aria-label="WhatsApp de Pugblicidad">
+                ${WHATSAPP_ICON}
+                <span>WhatsApp</span>
+              </button>
+            </div>
           </div>
-          <p class="lp-footer-copy">© 2026 Pugblicidad. Todos los derechos reservados.</p>
-          <div class="lp-footer-links">
-            <a class="lp-social-link" href="${escapeHtml(safeIg)}" target="_blank" rel="noopener noreferrer" aria-label="Instagram oficial de Pugblicidad">
-              ${INSTAGRAM_ICON}
-              <span>Instagram</span>
-            </a>
-            <button type="button" class="lp-social-link" data-action="contact-whatsapp" aria-label="WhatsApp de Pugblicidad">
-              ${WHATSAPP_ICON}
-              <span>WhatsApp</span>
-            </button>
-          </div>
+          <nav class="lp-footer-legal" aria-label="Documentos legales y cookies">
+            <button type="button" class="lp-legal-link" data-action="open-legal" data-doc="privacidad">Privacidad y Seguridad</button>
+            <button type="button" class="lp-legal-link" data-action="open-legal" data-doc="terminos">Términos y Condiciones</button>
+            <button type="button" class="lp-legal-link" data-action="open-legal" data-doc="cookies">Política de Cookies</button>
+            <button type="button" class="lp-legal-link" data-action="open-cookie-settings">Configurar cookies</button>
+          </nav>
         </footer>
 
         <!-- MODAL CENTRADO DE DETALLE DE SERVICIO -->
