@@ -102,6 +102,7 @@ export interface AppRateLimiters {
   loginByIp: SlidingWindowRateLimiter;
   loginByUser: SlidingWindowRateLimiter;
   publicLookupByIp: SlidingWindowRateLimiter;
+  whatsappByIp: SlidingWindowRateLimiter;
   clearAll(): void;
 }
 
@@ -112,17 +113,20 @@ export function createAppRateLimiters(): AppRateLimiters {
   const loginByIp = new SlidingWindowRateLimiter(5, FIFTEEN_MIN_MS);
   const loginByUser = new SlidingWindowRateLimiter(5, FIFTEEN_MIN_MS);
   const publicLookupByIp = new SlidingWindowRateLimiter(10, ONE_MIN_MS);
+  const whatsappByIp = new SlidingWindowRateLimiter(20, ONE_MIN_MS);
 
   return {
     staffGateByIp,
     loginByIp,
     loginByUser,
     publicLookupByIp,
+    whatsappByIp,
     clearAll(): void {
       staffGateByIp.clear();
       loginByIp.clear();
       loginByUser.clear();
       publicLookupByIp.clear();
+      whatsappByIp.clear();
     },
   };
 }

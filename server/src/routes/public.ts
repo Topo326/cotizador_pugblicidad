@@ -37,6 +37,16 @@ export function registerPublicRoutes(
     '/api/public/contact/whatsapp',
     async (request, reply) => {
       reply.header('Cache-Control', 'no-store');
+
+      const rate = rateLimiters.whatsappByIp.hit(`wa:${request.ip || 'unknown'}`);
+      if (!rate.allowed) {
+        return sendRateLimitExceeded(
+          reply,
+          rate.retryAfterSeconds,
+          'Has realizado demasiadas solicitudes de contacto. Intenta en un minuto.',
+        );
+      }
+
       const rawPhone = process.env.WHATSAPP_NUMBER ?? '584120000000';
       const digits = rawPhone.replace(/\D/g, '') || '584120000000';
       const text = sanitizePlainQueryText(request.query?.text, 300);

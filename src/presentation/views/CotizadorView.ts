@@ -1,7 +1,7 @@
 import { LED_MODE_LABELS } from '../../domain/model/catalog';
 import type { SignSpec } from '../../domain/model/SignSpec';
 import type { WallStyle } from '../../domain/model/types';
-import { escapeHtml, formatUSD } from '../../shared/format';
+import { escapeHtml, formatUSD, MAX_SVG_CHARS, sanitizeSvgContent } from '../../shared/format';
 import type { AppState, AppStore } from '../state/AppStore';
 
 function getByPath(obj: unknown, path: string): unknown {
@@ -168,14 +168,19 @@ export class CotizadorView {
       this.store.notify('Por favor selecciona un archivo vectorial .SVG válido.', 'error');
       return;
     }
+    if (file.size > MAX_SVG_CHARS) {
+      this.store.notify('El archivo SVG supera el límite máximo permitido de 250 KB.', 'error');
+      return;
+    }
     const reader = new FileReader();
     reader.onload = () => {
       const content = typeof reader.result === 'string' ? reader.result : '';
-      if (!content.includes('<svg')) {
-        this.store.notify('El archivo no contiene una etiqueta <svg> válida.', 'error');
+      const check = sanitizeSvgContent(content);
+      if (!check.ok) {
+        this.store.notify(check.reason, 'error');
         return;
       }
-      this.store.setSvg({ name: file.name, content });
+      this.store.setSvg({ name: file.name, content: check.content });
     };
     reader.onerror = () => {
       this.store.notify('Error al leer el archivo SVG.', 'error');

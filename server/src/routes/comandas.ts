@@ -22,6 +22,7 @@ import {
   requirePositiveInt,
   requireSafeHttpUrl,
   requireString,
+  validateEspecificacion3dJson,
 } from '../utils/validation.js';
 
 const ESTADOS_COMANDA: readonly ComandaEstadoGeneral[] = [
@@ -149,12 +150,16 @@ export function registerComandaRoutes(
         adjuntos = body.adjuntos.map((rawAdj) => parseAdjuntoInput(rawAdj));
       }
 
+      const rawSpec3d = optionalString(body, 'especificacion3dJson', { maxLength: 50_000 });
+      const especificacion3dJson =
+        typeof rawSpec3d === 'string' ? validateEspecificacion3dJson(rawSpec3d) : rawSpec3d;
+
       const created = await comandaRepo.createComanda(
         {
           proyectoId,
           clienteId,
           notasInternas: optionalString(body, 'notasInternas', { maxLength: 2000 }),
-          especificacion3dJson: optionalString(body, 'especificacion3dJson', { maxLength: 50_000 }),
+          especificacion3dJson,
           margenPct: optionalNumber(body, 'margenPct', { min: 0, max: 1000 }),
           precioVentaUsd: optionalNumber(body, 'precioVentaUsd', { min: 0, max: 1_000_000 }),
           items,
@@ -198,16 +203,9 @@ export function registerComandaRoutes(
     async (request) => {
       const comandaId = parsePositiveIntParam(request.params.id, 'id');
       const body = asRecord(request.body);
-      const raw = requireString(body, 'especificacion3dJson', { maxLength: 50_000 });
-      let parsed: unknown;
-      try {
-        parsed = JSON.parse(raw);
-      } catch {
-        throw badRequest('El modelo 3D debe ser un JSON v\u00e1lido.');
-      }
-      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-        throw badRequest('El modelo 3D debe ser un objeto JSON.');
-      }
+      const raw = validateEspecificacion3dJson(
+        requireString(body, 'especificacion3dJson', { maxLength: 50_000 }),
+      );
       return await comandaRepo.setEspecificacion3d(comandaId, raw, request.authUser!);
     },
   );

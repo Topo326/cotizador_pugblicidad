@@ -3,6 +3,7 @@ import { Font } from 'three/examples/jsm/loaders/FontLoader.js';
 import { SVGLoader } from 'three/examples/jsm/loaders/SVGLoader.js';
 import type { SignSpec } from '../../domain/model/SignSpec';
 import { DEFAULT_TEXT } from '../../domain/model/SignSpec';
+import { sanitizeSvgContent } from '../../shared/format';
 import fontJson from './assets/helvetiker_bold.typeface.json';
 
 type FontData = ConstructorParameters<typeof Font>[0];
@@ -57,6 +58,7 @@ function textGraphic(text: string): RawGraphic {
 }
 
 function svgGraphic(content: string): RawGraphic | null {
+  if (!sanitizeSvgContent(content).ok) return null;
   try {
     const data = new SVGLoader().parse(content);
     const parts: GraphicPart[] = [];

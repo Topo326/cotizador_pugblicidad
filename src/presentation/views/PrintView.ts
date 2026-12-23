@@ -1,6 +1,6 @@
 import { LED_MODE_LABELS } from '../../domain/model/catalog';
 import type { QuoteDocument } from '../../application/dto/QuoteDocument';
-import { escapeHtml, formatUSD } from '../../shared/format';
+import { escapeHtml, formatUSD, safePngDataUrl } from '../../shared/format';
 
 export class PrintView {
   private readonly sheet: HTMLElement;
@@ -10,6 +10,7 @@ export class PrintView {
   }
 
   print(doc: QuoteDocument, previewPngDataUrl: string): void {
+    const safePreview = safePngDataUrl(previewPngDataUrl);
     const fecha = new Date(doc.dateIso).toLocaleDateString('es-ES', {
       year: 'numeric',
       month: 'long',
@@ -76,9 +77,9 @@ export class PrintView {
           <strong>Cliente:</strong> ${escapeHtml(doc.client || 'Cliente General')}
         </div>
         ${
-          previewPngDataUrl
+          safePreview
             ? `<div style="margin-bottom:18px;text-align:center;">
-                 <img src="${previewPngDataUrl}" style="max-width:100%;max-height:280px;border-radius:10px;border:2px solid #111111;" alt="Vista Previa 3D" />
+                 <img src="${escapeHtml(safePreview)}" style="max-width:100%;max-height:280px;border-radius:10px;border:2px solid #111111;" alt="Vista Previa 3D" />
                  <div style="font-size:11px;color:#6B7280;margin-top:4px;">Vista previa 3D referencial — ${escapeHtml(doc.company.name)}</div>
                </div>`
             : ''

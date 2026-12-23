@@ -408,4 +408,202 @@ describe('AppSec Security Suite — Agencia Pugblicidad', () => {
       await wildcardApp.close();
     }
   });
+
+  it('9. Anti-SSRF en adjuntos: exige HTTPS y bloquea hosts locales, privados e IPs reservadas', async () => {
+    const loginRes = await app.inject({
+      method: 'POST',
+      url: '/api/auth/login',
+      payload: { usuario: 'admin', password: 'Admin123!' },
+    });
+    expect(loginRes.statusCode).toBe(200);
+    const { token } = loginRes.json<LoginBody>();
+    const authHeader = { authorization: `Bearer ${token}` };
+
+    const cmdRes = await app.inject({
+      method: 'POST',
+      url: '/api/comandas',
+      headers: authHeader,
+      payload: { proyectoId: 1, items: [{ producto: 'SSRF Test', cantidad: 1 }] },
+    });
+    expect(cmdRes.statusCode).toBe(201);
+    const comandaId = cmdRes.json<ComandaDetail>().id;
+
+    const blockedUrls = [
+      'http://drive.google.com/file/d/abc/view',
+      'https://127.0.0.1/admin',
+      'https://localhost/internal',
+      'https://169.254.169.254/latest/meta-data/',
+      'https://192.168.1.10/panel',
+      'https://10.0.0.1/secret',
+      'https://[::1]/',
+      'https://[::ffff:127.0.0.1]/',
+      'https://user:pass@drive.google.com/file',
+    ];
+
+    for (const urlExterna of blockedUrls) {
+      const res = await app.inject({
+        method: 'POST',
+        url: `/api/comandas/${comandaId}/adjuntos`,
+        headers: authHeader,
+        payload: {
+          nombreArchivo: 'test.pdf',
+          urlExterna,
+          tipo: 'referencia',
+        },
+      });
+      expect(res.statusCode, `Debió rechazar ${urlExterna}`).toBe(400);
+    }
+
+    const safeRes = await app.inject({
+      method: 'POST',
+      url: `/api/comandas/${comandaId}/adjuntos`,
+      headers: authHeader,
+      payload: {
+        nombreArchivo: 'arte-final.pdf',
+        urlExterna: 'https://drive.google.com/file/d/safe/view',
+        tipo: 'referencia',
+      },
+    });
+    expect(safeRes.statusCode).toBe(201);
+  });
+
+  it('10. Sanitización de SVG en especificacion3dJson en POST y PATCH modelo3d', async () => {
+    const loginRes = await app.inject({
+      method: 'POST',
+      url: '/api/auth/login',
+      payload: { usuario: 'admin', password: 'Admin123!' },
+    });
+    expect(loginRes.statusCode).toBe(200);
+    const { token } = loginRes.json<LoginBody>();
+    const authHeader = { authorization: `Bearer ${token}` };
+
+    const baseCmd = await app.inject({
+      method: 'POST',
+      url: '/api/comandas',
+      headers: authHeader,
+      payload: { proyectoId: 1, items: [{ producto: 'Letrero SVG', cantidad: 1 }] },
+    });
+    expect(baseCmd.statusCode).toBe(201);
+    const comandaId = baseCmd.json<ComandaDetail>().id;
+
+    const maliciousSvgs = [
+      '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>',
+      '<svg xmlns="http://www.w3.org/2000/svg"><foreignObject><div>xss</div></foreignObject></svg>',
+      '<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"><rect width="10" height="10"/></svg>',
+      '<!DOCTYPE svg [<!ENTITY xxe "evil">]><svg xmlns="http://www.w3.org/2000/svg"><text>&xxe;</text></svg>',
+      '<svg xmlns="http://www.w3.org/2000/svg"><image href="https://evil.com/x.png"/></svg>',
+    ];
+
+    for (const content of maliciousSvgs) {
+      const spec = JSON.stringify({ svg: { content } });
+
+      const postRes = await app.inject({
+        method: 'POST',
+        url: '/api/comandas',
+        headers: authHeader,
+        payload: {
+          proyectoId: 1,
+          especificacion3dJson: spec,
+          items: [{ producto: 'SVG Malo', cantidad: 1 }],
+        },
+      });
+      expect(postRes.statusCode, `POST debió rechazar ${content}`).toBe(400);
+
+      const patchRes = await app.inject({
+        method: 'PATCH',
+        url: `/api/comandas/${comandaId}/modelo3d`,
+        headers: authHeader,
+        payload: { especificacion3dJson: spec },
+      });
+      expect(patchRes.statusCode, `PATCH debió rechazar ${content}`).toBe(400);
+    }
+
+    const cleanSvg =
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50"><rect x="2" y="2" width="96" height="46" rx="6" fill="#111111"/></svg>';
+    const cleanSpec = JSON.stringify({ svg: { content: cleanSvg } });
+
+    const okPost = await app.inject({
+      method: 'POST',
+      url: '/api/comandas',
+      headers: authHeader,
+      payload: {
+        proyectoId: 1,
+        especificacion3dJson: cleanSpec,
+        items: [{ producto: 'SVG Limpio', cantidad: 1 }],
+      },
+    });
+    expect(okPost.statusCode).toBe(201);
+
+    const okPatch = await app.inject({
+      method: 'PATCH',
+      url: `/api/comandas/${comandaId}/modelo3d`,
+      headers: authHeader,
+      payload: { especificacion3dJson: cleanSpec },
+    });
+    expect(okPatch.statusCode).toBe(200);
+  });
+
+  it('11. bodyLimit 413, CSRF Origin 403 en mutaciones/logout y rate limit 429 en WhatsApp', async () => {
+    const loginRes = await app.inject({
+      method: 'POST',
+      url: '/api/auth/login',
+      payload: { usuario: 'admin', password: 'Admin123!' },
+    });
+    expect(loginRes.statusCode).toBe(200);
+    const { token } = loginRes.json<LoginBody>();
+    const setCookieHeader = loginRes.headers['set-cookie'];
+    const setCookie = Array.isArray(setCookieHeader) ? setCookieHeader[0]! : String(setCookieHeader);
+    const cookiePair = setCookie.split(';')[0]!;
+
+    // bodyLimit > 128 KiB -> 413 PAYLOAD_TOO_LARGE
+    const oversizeRes = await app.inject({
+      method: 'POST',
+      url: '/api/comandas',
+      headers: { authorization: `Bearer ${token}` },
+      payload: {
+        proyectoId: 1,
+        notasInternas: 'a'.repeat(140 * 1024),
+        items: [{ producto: 'Oversize', cantidad: 1 }],
+      },
+    });
+    expect(oversizeRes.statusCode).toBe(413);
+    expect(oversizeRes.json<{ error: string }>().error).toBe('PAYLOAD_TOO_LARGE');
+
+    // CSRF Origin no permitido en POST /api/auth/logout -> 403 FORBIDDEN y sesión intacta
+    const csrfLogout = await app.inject({
+      method: 'POST',
+      url: '/api/auth/logout',
+      headers: {
+        cookie: cookiePair,
+        origin: 'https://evil.example.net',
+      },
+    });
+    expect(csrfLogout.statusCode).toBe(403);
+    expect(csrfLogout.json<{ error: string }>().error).toBe('FORBIDDEN');
+
+    const stillLoggedIn = await app.inject({
+      method: 'GET',
+      url: '/api/auth/me',
+      headers: { cookie: cookiePair },
+    });
+    expect(stillLoggedIn.statusCode).toBe(200);
+
+    // Rate limit 20/min en GET /api/public/contact/whatsapp -> 21.ª devuelve 429 con Retry-After > 0
+    for (let i = 0; i < 20; i += 1) {
+      const waOk = await app.inject({
+        method: 'GET',
+        url: '/api/public/contact/whatsapp',
+        remoteAddress: '203.0.113.88',
+      });
+      expect(waOk.statusCode).toBe(302);
+    }
+
+    const waBlocked = await app.inject({
+      method: 'GET',
+      url: '/api/public/contact/whatsapp',
+      remoteAddress: '203.0.113.88',
+    });
+    expect(waBlocked.statusCode).toBe(429);
+    expect(Number(waBlocked.headers['retry-after'])).toBeGreaterThan(0);
+  });
 });

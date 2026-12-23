@@ -19,6 +19,7 @@ export interface BuildAppOptions {
 }
 
 const DEFAULT_DEV_ORIGINS = ['http://localhost:5173', 'http://127.0.0.1:5173'];
+const MUTATING_METHODS = new Set(['POST', 'PATCH', 'PUT', 'DELETE']);
 
 const CONTENT_SECURITY_POLICY = [
   "default-src 'self'",
@@ -59,6 +60,7 @@ export function buildApp(db: SqlDatabase, options?: BuildAppOptions): FastifyIns
   const app = Fastify({
     logger: false,
     trustProxy: process.env.NODE_ENV === 'production',
+    bodyLimit: 128 * 1024,
   });
   const rateLimiters = options?.rateLimiter ?? createAppRateLimiters();
   const allowedOrigins = resolveAllowedOrigins(options?.allowedOrigins);
@@ -68,7 +70,7 @@ export function buildApp(db: SqlDatabase, options?: BuildAppOptions): FastifyIns
   app.decorateRequest('authSession', null);
   app.decorateRequest('authUser', null);
 
-  // CORS estricto (nunca '*', rechaza preflight OPTIONS de origen no permitido con 403)
+  // CORS estricto (nunca '*', rechaza preflight OPTIONS y mutaciones de origen no permitido con 403)
   app.addHook('onRequest', async (request, reply) => {
     const origin = request.headers.origin;
     if (typeof origin !== 'string' || origin.length === 0) {
@@ -76,7 +78,7 @@ export function buildApp(db: SqlDatabase, options?: BuildAppOptions): FastifyIns
     }
 
     if (!allowedOrigins.has(origin)) {
-      if (request.method === 'OPTIONS') {
+      if (request.method === 'OPTIONS' || MUTATING_METHODS.has(request.method)) {
         return reply.code(403).send({
           error: 'FORBIDDEN',
           message: 'Origen CORS no permitido.',
@@ -134,9 +136,11 @@ export function buildApp(db: SqlDatabase, options?: BuildAppOptions): FastifyIns
                 ? 'NOT_FOUND'
                 : statusCode === 409
                   ? 'CONFLICT'
-                  : statusCode === 429
-                    ? 'TOO_MANY_REQUESTS'
-                    : 'CLIENT_ERROR';
+                  : statusCode === 413
+                    ? 'PAYLOAD_TOO_LARGE'
+                    : statusCode === 429
+                      ? 'TOO_MANY_REQUESTS'
+                      : 'CLIENT_ERROR';
       const safeMessage =
         process.env.NODE_ENV === 'production' && statusCode !== 400
           ? 'Petición inválida.'
